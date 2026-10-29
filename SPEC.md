@@ -33,7 +33,7 @@ Plattform: VST3 + AU + Standalone, macOS 11+, Intel och Apple Silicon. Ingen Win
 
 | # | Spår | Roll | Muterar? |
 |---|------|------|----------|
-| 1 | **KICK** | Ankaret. Syntetisk 909/Perlon-kick med tonhöjd, klick och längd. | Nej, aldrig |
+| 1 | **KICK** | Ankaret. Syntetisk 909-kick med tonhöjd, klick och längd. | Nej, aldrig |
 | 2 | **BAS** | Mono-sub med halvstegs-glid | Ja, försiktigt |
 | 3 | **KLICK** | spån ur KLICK-lådan | Ja |
 | 4 | **TICK** | hats ur TICK-lådan | Ja |
@@ -76,8 +76,8 @@ En väljare med svängprofiler. Varje profil = mikrotiming per 16-del + velocity
 
 1. **909 RAK** – maskinrakt, 50 %
 2. **909 SHUFFLE** – klassisk 909-shuffle
-3. **MPC SLAPP** – MPC60-känsla, 54–58 %
-4. **PERLON GUNG** – lös, berusad, slag som hänger efter
+3. **SLAPP SAMPLER** – lös samplerkänsla, 54–58 %
+4. **BERUSAD GUNG** – lös, berusad, slag som hänger efter
 5. **MIKROHUS** – tight, men med drag på hatsen
 6. **ROMINIMAL** – långa, hypnotiska, lite framåtlutad
 7. **DETROIT** – tung på 2:an och 4:an
@@ -131,7 +131,7 @@ Det här löser "jag har en loop men ingen låt".
 ## 9. Färg (90/00-tals-tonen)
 
 Per spår och globalt:
-- **ÅLDER:** samplarläge. NY (rent) / S950 (12-bit, mjuk aliasing) / SP-1200 (12-bit, 26 kHz, grovt) / MPC60 (varm, lite komprimerad).
+- **ÅLDER:** samplarläge. NY (rent) / MJUK 12 (12-bit, mjuk aliasing) / GRUS 12 (12-bit, 26 kHz, grovt) / VARM (varm, lite komprimerad).
 - **SKIVA:** vinylsus och lätt wow, väldigt diskret.
 - **BAND:** bandmättnad på summan.
 
@@ -158,7 +158,7 @@ Tydliga, stora texter. Inga små menyer i flera nivåer. Allt viktigt syns direk
 
 ## 11. Presets
 
-64 fabriksljud i 8 grupper: PERLON, PLAYHOUSE, KOMPAKT, TRAPEZ, MINUS, ROMINIMAL, DUB, MASKINHALLEN. Presetnamn på svenska och industritema. Presets sparar inställningar och val av inbyggt råmaterial, inte dina egna filer.
+64 fabriksljud i 8 grupper: SNETT, LEKSTUGA, PACKAT, LINDANS, MINSTA, ROMINIMAL, DUB, MASKINHALLEN. Presetnamn på svenska och industritema. Presets sparar inställningar och val av inbyggt råmaterial, inte dina egna filer.
 
 ---
 

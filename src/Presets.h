@@ -27,18 +27,18 @@ inline const std::vector<Preset>& presets()
             const char* names[8];
         };
         static const Tmpl t[] = {
-            { "PERLON", 3, 0.95f, 9, 0, 1, 0.25f, 0.3f, 0.55f, 0.6f, 0.55f, 0.35f, 0.4f, 0.35f, 0.45f, 0.5f, 0.45f, 0.42f, 49, 0.3f, 0.3f,
+            { "SNETT", 3, 0.95f, 9, 0, 1, 0.25f, 0.3f, 0.55f, 0.6f, 0.55f, 0.35f, 0.4f, 0.35f, 0.45f, 0.5f, 0.45f, 0.42f, 49, 0.3f, 0.3f,
               { "Fuktig Källare", "Gungande Plåt", "Sju Timmar", "Frankfurtbryggan", "Berusad Hi-hat", "Kvart I Sex", "Mjuk Nit", "Efterfest" } },
-            { "PLAYHOUSE", 4, 0.75f, 5, 1, 2, 0.15f, 0.25f, 0.55f, 0.55f, 0.45f, 0.45f, 0.35f, 0.3f, 0.5f, 0.45f, 0.35f, 0.35f, 52, 0.28f, 0.4f,
+            { "LEKSTUGA", 4, 0.75f, 5, 1, 2, 0.15f, 0.25f, 0.55f, 0.55f, 0.45f, 0.45f, 0.35f, 0.3f, 0.5f, 0.45f, 0.35f, 0.35f, 52, 0.28f, 0.4f,
               { "Lekstuga", "Glitter I Golvbrunnen", "Spegelkula", "Rak Rygg", "Halv Sju", "Mjukstart", "Luomos Trappa", "Kvällsdopp" } },
-            { "KOMPAKT", 1, 0.7f, 0, 3, 3, 0.1f, 0.35f, 0.5f, 0.5f, 0.3f, 0.55f, 0.4f, 0.2f, 0.45f, 0.4f, 0.3f, 0.3f, 50, 0.35f, 0.3f,
+            { "PACKAT", 1, 0.7f, 0, 3, 3, 0.1f, 0.35f, 0.5f, 0.5f, 0.3f, 0.55f, 0.4f, 0.2f, 0.45f, 0.4f, 0.3f, 0.3f, 50, 0.35f, 0.3f,
               { "Kölnervals", "Popteknik", "Grå Puls", "Sockerbit", "Gummiband", "Trevåning", "Sen Buss", "Fyrkant" } },
-            { "TRAPEZ", 4, 0.85f, 2, 0, 1, 0.1f, 0.2f, 0.5f, 0.55f, 0.7f, 0.3f, 0.25f, 0.35f, 0.5f, 0.45f, 0.6f, 0.5f, 53, 0.25f, 0.45f,
+            { "LINDANS", 4, 0.85f, 2, 0, 1, 0.1f, 0.2f, 0.5f, 0.55f, 0.7f, 0.3f, 0.25f, 0.35f, 0.5f, 0.45f, 0.6f, 0.5f, 53, 0.25f, 0.45f,
               { "Radiosökaren", "Fonem", "Hackad Kanal", "Tusen Stavelser", "Transistor", "Skvaller", "Mitt Sätt", "Stationsbyte" } },
-            { "MINUS", 0, 0.45f, 7, 4, 0, 0.0f, 0.2f, 0.6f, 0.6f, 0.2f, 0.25f, 0.3f, 0.25f, 0.4f, 0.35f, 0.25f, 0.28f, 47, 0.42f, 0.25f,
+            { "MINSTA", 0, 0.45f, 7, 4, 0, 0.0f, 0.2f, 0.6f, 0.6f, 0.2f, 0.25f, 0.3f, 0.25f, 0.4f, 0.35f, 0.25f, 0.28f, 47, 0.42f, 0.25f,
               { "Plastisk", "Minuspol", "Torr Is", "Kall Kontakt", "Tunn Tråd", "Skelett", "Klinisk", "Nolla" } },
             { "ROMINIMAL", 5, 0.8f, 10, 2, 2, 0.3f, 0.35f, 0.5f, 0.5f, 0.45f, 0.4f, 0.45f, 0.4f, 0.55f, 0.45f, 0.4f, 0.48f, 48, 0.36f, 0.3f,
-              { "Bukarest Sex", "Lång Korridor", "Evighetsloop", "Morgonsol", "Raresh Väg", "Djup Golv", "Tredje Timmen", "Svart Vax" } },
+              { "Bukarest Sex", "Lång Korridor", "Evighetsloop", "Morgonsol", "Rumänsk Väg", "Djup Golv", "Tredje Timmen", "Svart Vax" } },
             { "DUB", 6, 0.6f, 4, 0, 3, 0.35f, 0.45f, 0.4f, 0.4f, 0.25f, 0.6f, 0.55f, 0.45f, 0.35f, 0.3f, 0.25f, 0.25f, 46, 0.45f, 0.2f,
               { "Basen I Väggen", "Ånga", "Kanal Ett", "Rimfrost", "Djupt Vatten", "Ekot Av Ett Ekot", "Kokpunkt", "Grå Dimma" } },
             { "MASKINHALLEN", 2, 0.85f, 9, 0, 1, 0.2f, 0.4f, 0.55f, 0.6f, 0.5f, 0.45f, 0.4f, 0.4f, 0.55f, 0.5f, 0.45f, 0.45f, 50, 0.32f, 0.35f,
@@ -66,7 +66,7 @@ inline const std::vector<Preset>& presets()
                 v.push_back ({ "band", T.band });
                 v.push_back ({ "glid", vary (0.35f, 0.2f) });
                 v.push_back ({ "bage", k >= 6 ? 0.7f : 0.0f });          // två per grupp kör Bågen
-                v.push_back ({ "bagelangd", (float) (k == 7 ? 3 : 1) });  // sista: 45 min Villalobos-läge
+                v.push_back ({ "bagelangd", (float) (k == 7 ? 3 : 1) });  // sista: 45 min långt läge
                 v.push_back ({ "k_ton", T.kTon + r.bi() * 2.0f });
                 v.push_back ({ "k_langd", vary (T.kLangd, 0.06f) });
                 v.push_back ({ "k_klick", vary (T.kKlick, 0.08f) });

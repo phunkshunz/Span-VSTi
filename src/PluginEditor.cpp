@@ -435,9 +435,9 @@ public:
         combo (tonart, "tonart", U ("Tonart. Basen och TON-spånen pitchas in i den. Håll en MIDI-ton för att byta live."));
         combo (skala, "skala", U ("Skala för TON och BAS."));
         combo (dna, "dna", U ("Groove-DNA: mikrotiming, betoning och spökslag från 90/00-talets maskiner och skivbolag."));
-        combo (bageLen, "bagelangd", U ("Hur lång Bågen är. 45 min = Villalobos-läge."));
+        combo (bageLen, "bagelangd", U ("Hur lång Bågen är. 45 min = det långa läget, för hela kvällar."));
         combo (ettan, "ettan", U ("Hur ofta skeva polymeter-spår nollställs och landar på ettan."));
-        combo (alder, "alder", U ("Samplarfärg: NY, S950, SP-1200 eller MPC60."));
+        combo (alder, "alder", U ("Samplarfärg: NY, MJUK 12, GRUS 12 eller VARM."));
         egenBtn.setButtonText (U ("EGEN…"));
         egenBtn.setTooltip (U ("Dra in eller välj ett trumloop: SPÅN plockar ut dess sväng till EGEN."));
         egenBtn.onClick = [this] { chooseGroove(); };

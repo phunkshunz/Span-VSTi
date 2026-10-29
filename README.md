@@ -41,15 +41,15 @@ SPÅN ersätter MASUGN i det här repot. Gamla MASUGN ligger kvar i plugin-mappe
 | **8 spår** | KICK (ankaret, muteras aldrig), BAS, KLICK, TICK, RÖST, TON, LUFT och SPÖKE. Fyra rattar per spår, resten i VERKSTAD. |
 | **Rullen** | Ingen loop. DRIFT styr hur mycket varje spår ändras. Små, musikaliska ändringar, kontrollerade mot regler per roll, och minne av de 16 senaste varianterna. |
 | **NÄSTA / FRYS / TILLBAKA / ARV** | Ny variant, lås, stega bakåt, ärv det frysta. |
-| **Groove-DNA** | 909 RAK, 909 SHUFFLE, MPC SLAPP, PERLON GUNG, MIKROHUS, ROMINIMAL, DETROIT och EGEN (plockas ur ditt eget trumloop). |
+| **Groove-DNA** | 909 RAK, 909 SHUFFLE, SLAPP SAMPLER, BERUSAD GUNG, MIKROHUS, ROMINIMAL, DETROIT och EGEN (plockas ur ditt eget trumloop). |
 | **Halvstegs-basen** | Glider ett halvt tonsteg inför frasslut. Dramaturgin som ersätter dropen. |
 | **Bågen** | Lång kurva över 6, 10, 20 eller 45 minuter. Tar hellre bort än lägger till (LUCKA). |
 | **GULD** | Spelar alltid in. Bokmärken, återkalla, dra ut som wav eller MIDI. |
 | **Golvgaranti** | Kick och bas i fas, sidechain, mono under 120 Hz, limiter vid −0,3 dBFS, och Lyssnaren som städar när det blir trångt. |
-| **Färg** | ÅLDER (NY, S950, SP-1200, MPC60), SKIVA och BAND. |
+| **Färg** | ÅLDER (NY, MJUK 12, GRUS 12, VARM), SKIVA och BAND. |
 | **SLINGAN** | Ljud tillbaka från VENTIL som spöken. |
 | **Slump** | En tärning på varje spår (nya inställningar och nytt mönster), en tärning på LÅDOR (nya spån), SLUMPA ALLT och ÅNGRA. Slumpen håller sig alltid inom gränser som passar spåret. |
-| **64 presets** | PERLON, PLAYHOUSE, KOMPAKT, TRAPEZ, MINUS, ROMINIMAL, DUB och MASKINHALLEN. |
+| **64 presets** | SNETT, LEKSTUGA, PACKAT, LINDANS, MINSTA, ROMINIMAL, DUB och MASKINHALLEN. |
 
 ## Bygga själv
 

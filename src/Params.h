@@ -15,8 +15,8 @@ inline juce::StringArray bageLenNames() { return { "6 MIN", "10 MIN", "20 MIN", 
 inline int bageMinutes (int i) { static const int m[] = { 6, 10, 20, 45 }; return m[juce::jlimit (0, 3, i)]; }
 inline juce::StringArray ettanNames() { return { "4 TAKTER", "8 TAKTER", "16 TAKTER", "AV" }; }
 inline int ettanBars (int i) { static const int m[] = { 4, 8, 16, 0 }; return m[juce::jlimit (0, 3, i)]; }
-inline juce::StringArray ageNames() { return { "NY", "S950", "SP-1200", "MPC60" }; }
-inline juce::StringArray laneAgeNames() { return { "GLOBAL", "NY", "S950", "SP-1200", "MPC60" }; }
+inline juce::StringArray ageNames() { return { "NY", "MJUK 12", "GRUS 12", "VARM" }; }
+inline juce::StringArray laneAgeNames() { return { "GLOBAL", "NY", "MJUK 12", "GRUS 12", "VARM" }; }
 inline juce::StringArray boxNames() { return { "AUTO", "KLICK", "TICK", u8 ("RÖST"), "TON", "BRUS", u8 ("SPÖKE") }; }
 inline juce::StringArray radioNames() { return { "4 TAKTER", "8 TAKTER", "16 TAKTER", "32 TAKTER" }; }
 inline int radioBars (int i) { static const int m[] = { 4, 8, 16, 32 }; return m[juce::jlimit (0, 3, i)]; }
