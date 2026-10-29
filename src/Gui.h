@@ -3,38 +3,48 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
-// Utseende: smält metall. Svart sot, glödande gult, het röd glöd och kallt stål.
-// (Namnen sodium/cold/concrete finns kvar så att koden delas med syskonen, men färgerna är MASUGN:s egna.)
-namespace MasugnColours
+// Utseende: masugnen. Sotig botten, smält metall från orange till vitglödgat.
+namespace ArmColours
 {
-const juce::Colour ground   { 0xff100d0c };
-const juce::Colour panel    { 0xff1a1514 };
-const juce::Colour raised   { 0xff251e1c };
-const juce::Colour line     { 0xff302725 };
-const juce::Colour line2    { 0xff3e3330 };
-const juce::Colour text     { 0xfff1e6da };
-const juce::Colour muted    { 0xff9b8a80 };
-const juce::Colour sodium   { 0xffffc24a };   // glöd: smält metall
-const juce::Colour sodiumDk { 0xffd8901f };
-const juce::Colour cold     { 0xffff5533 };   // het: röd glöd
-const juce::Colour coldDk   { 0xffc63c22 };
-const juce::Colour concrete { 0xff9db0c0 };   // stål
+const juce::Colour ground   { 0xff120f0f };
+const juce::Colour panel    { 0xff1b1716 };
+const juce::Colour raised   { 0xff26201e };
+const juce::Colour line     { 0xff302825 };
+const juce::Colour line2    { 0xff3b312d };
+const juce::Colour text     { 0xffe2d9d2 };
+const juce::Colour muted    { 0xff978b84 };
+const juce::Colour sodium   { 0xffff7a1a };   // smält metall (huvudfärgen)
+const juce::Colour sodiumDk { 0xffc2541a };
+const juce::Colour cold     { 0xffffc94a };   // het gul
+const juce::Colour coldDk   { 0xffd9a032 };
+const juce::Colour concrete { 0xfffff0c8 };   // vitglödgat
+const juce::Colour steel    { 0xff7d8a93 };   // slagg
+
+// Glödfärg 0 (svalt järn) .. 1 (vitglödgat)
+inline juce::Colour heat (float h)
+{
+    h = juce::jlimit (0.0f, 1.0f, h);
+    const juce::Colour stops[] = { juce::Colour (0xff3a2018), juce::Colour (0xffb0401a), sodium, cold, concrete };
+    const float x = h * 4.0f;
+    const int i = juce::jmin (3, (int) x);
+    return stops[i].interpolatedWith (stops[i + 1], x - (float) i);
+}
 
 inline juce::Colour lane (int i)
 {
-    static const juce::Colour c[] = { sodium, cold, coldDk, concrete };
+    static const juce::Colour c[] = { sodium, cold, concrete, steel };
     return c[(size_t) juce::jlimit (0, 3, i)];
 }
-} // namespace MasugnColours
+} // namespace ArmColours
 
 inline juce::String utf8 (const char* s) { return juce::String::fromUTF8 (s); }
 
-class MasugnLnF : public juce::LookAndFeel_V4
+class ArmLnF : public juce::LookAndFeel_V4
 {
 public:
-    MasugnLnF()
+    ArmLnF()
     {
-        using namespace MasugnColours;
+        using namespace ArmColours;
         setColour (juce::ResizableWindow::backgroundColourId, ground);
         setColour (juce::TextButton::buttonColourId, raised);
         setColour (juce::TextButton::buttonOnColourId, sodium);
@@ -63,7 +73,7 @@ public:
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                            float startAngle, float endAngle, juce::Slider& s) override
     {
-        using namespace MasugnColours;
+        using namespace ArmColours;
         auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (2.0f);
         const float size = juce::jmin (bounds.getWidth(), bounds.getHeight());
         auto r = juce::Rectangle<float> (size, size).withCentre (bounds.getCentre());
@@ -83,12 +93,6 @@ public:
         juce::Path val;
         val.addCentredArc (arcR.getCentreX(), arcR.getCentreY(), arcR.getWidth() * 0.5f, arcR.getHeight() * 0.5f, 0,
                            juce::jmin (from, angle), juce::jmax (from, angle), true);
-        if (s.isEnabled())
-        {
-            // glöd runt värdet, som het metall
-            g.setColour (accent.withAlpha (0.16f));
-            g.strokePath (val, juce::PathStrokeType (thick * 2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
         g.setColour (s.isEnabled() ? accent : muted);
         g.strokePath (val, juce::PathStrokeType (thick, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
 
@@ -107,7 +111,7 @@ public:
 
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& bg, bool over, bool down) override
     {
-        using namespace MasugnColours;
+        using namespace ArmColours;
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
         auto c = b.getToggleState() ? b.findColour (juce::TextButton::buttonOnColourId) : bg;
         if (down) c = c.brighter (0.15f);
@@ -124,7 +128,7 @@ public:
 
     void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
     {
-        using namespace MasugnColours;
+        using namespace ArmColours;
         auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
         g.setColour (raised); g.fillRoundedRectangle (r, 4.0f);
         g.setColour (box.hasKeyboardFocus (true) ? sodium : line2); g.drawRoundedRectangle (r, 4.0f, 1.0f);
@@ -166,30 +170,25 @@ public:
     }
 
     void setAccent (juce::Colour c) { slider.setColour (juce::Slider::rotarySliderFillColourId, c); }
-    void setLabel (const juce::String& label) { if (label != name) { name = label; repaint(); } }
 
     void paint (juce::Graphics& g) override
     {
-        using namespace MasugnColours;
+        using namespace ArmColours;
         auto r = getLocalBounds();
-        auto bottom = r.removeFromBottom (bottomH());
-        if (name.isNotEmpty())
-        {
-            g.setColour (muted);
-            g.setFont (juce::FontOptions (9.5f));
-            g.drawText (name, bottom.removeFromTop (12), juce::Justification::centred, true);
-        }
+        auto bottom = r.removeFromBottom (26);
+        g.setColour (muted);
+        g.setFont (juce::FontOptions (9.5f));
+        g.drawText (name, bottom.removeFromTop (12), juce::Justification::centred, true);
         g.setColour (text);
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawText (slider.getTextFromValue (slider.getValue()), bottom, juce::Justification::centred, true);
     }
 
-    void resized() override { slider.setBounds (getLocalBounds().withTrimmedBottom (bottomH())); }
+    void resized() override { slider.setBounds (getLocalBounds().withTrimmedBottom (26)); }
 
     juce::Slider slider;
 
 private:
-    int bottomH() const { return name.isEmpty() ? 13 : 26; }
     juce::String name;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
@@ -197,7 +196,7 @@ private:
 // Rubrik + mörk ruta, återanvänds för alla paneler.
 inline void drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, const juce::String& sub = {})
 {
-    using namespace MasugnColours;
+    using namespace ArmColours;
     g.setColour (panel);
     g.fillRoundedRectangle (r.toFloat(), 6.0f);
     g.setColour (line);
@@ -216,48 +215,3 @@ inline void drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::St
         }
     }
 }
-
-// TÄRNING: en liten tärning som visar en ny sida varje gång man slår.
-class DiceButton : public juce::Button
-{
-public:
-    explicit DiceButton (const juce::String& tip = {}) : juce::Button ("dice")
-    {
-        setTooltip (tip.isNotEmpty() ? tip : juce::String::fromUTF8 ("Slumpa"));
-        setMouseCursor (juce::MouseCursor::PointingHandCursor);
-        face = 1 + juce::Random::getSystemRandom().nextInt (6);
-    }
-
-    void setColour (juce::Colour c) { colour = c; repaint(); }
-
-    void paintButton (juce::Graphics& g, bool over, bool down) override
-    {
-        using namespace MasugnColours;
-        const float s = (float) juce::jmin (getWidth(), getHeight()) - 2.0f;
-        auto r = juce::Rectangle<float> (s, s).withCentre (getLocalBounds().toFloat().getCentre());
-        if (down) r = r.reduced (1.0f);
-        const auto c = over ? colour.brighter (0.25f) : colour;
-        g.setColour (c.withAlpha (over ? 0.28f : 0.16f));
-        g.fillRoundedRectangle (r, s * 0.22f);
-        g.setColour (c);
-        g.drawRoundedRectangle (r.reduced (0.6f), s * 0.22f, 1.2f);
-
-        // prickar som på en riktig tärning
-        const float d = juce::jmax (2.0f, s * 0.17f);
-        auto pip = [&] (float fx, float fy)
-        {
-            g.fillEllipse (juce::Rectangle<float> (d, d).withCentre ({ r.getX() + r.getWidth() * fx, r.getY() + r.getHeight() * fy }));
-        };
-        const float a = 0.28f, m = 0.5f, b = 0.72f;
-        if (face % 2 == 1) pip (m, m);
-        if (face >= 2) { pip (a, a); pip (b, b); }
-        if (face >= 4) { pip (b, a); pip (a, b); }
-        if (face == 6) { pip (a, m); pip (b, m); }
-    }
-
-    void clicked() override { face = 1 + (face + juce::Random::getSystemRandom().nextInt (5)) % 6; repaint(); }
-
-private:
-    int face = 5;
-    juce::Colour colour = MasugnColours::sodium;
-};

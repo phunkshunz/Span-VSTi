@@ -1,837 +1,517 @@
 #pragma once
 
-#include "Dsp.h"
-#include "Tables.h"
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
-#include <functional>
+#include <atomic>
+#include <cmath>
+#include <memory>
+#include <vector>
+#include "Params.h"
 
-// MASUGN: ljudmotorn. Åtta röster med tre oscillatorer var. Varje oscillator kan vara
-// vågtabell, partikel (granulär), resonator, kärna (FM) eller analog, och har en MUTATOR
-// (FM, synk, veck, super, fasdiff) som förvränger vågen.
-// BINAURAL: varje röst har två halvor, vänster och höger, med egna faser, filter och LFO-faser.
-// Sedan två filter (serie eller parallellt) med ÖVERHETTNING (ljudet matas tillbaka in i filtret),
-// tre kuvert, två LFO och en modulationsmatris.
-// Rösterna räknas i 2x oversampling. Efter det: driv, kör, shimmer-rum, bredd och SÄKERHETSVENTILEN.
-// Allt i ljudtråden är förallokerat.
-namespace masugn
+// MASUGNs motor.
+//
+// DEGELN: en stereobuffert på 8 sekunder som hela tiden fylls med det som ska smältas
+// (ingången, eller ingången plus filen i läget BÅDA). FRYS slutar fylla den.
+// KORN: små bitar ur degeln (eller ur filen) med fönster, tonhöjd, riktning och stereo.
+// MOLNET: korn i jämn ström med lite slump. GJUTFORMARNA: euklidiska ringar som gjuter skurar i takt.
+namespace mu
 {
-inline float mtof (float m) noexcept { return 440.0f * std::exp2 ((m - 69.0f) / 12.0f); }
-
-enum OscType { TypeWave, TypeParticle, TypeResonator, TypeKernel, TypeAnalog, NumOscTypes };
-enum Mutator { MutOff, MutFm, MutSync, MutFold, MutSuper, MutPhase, NumMutators };
-enum FilterType { FLadder, FLp12, FBand, FHp, FNotch, FComb, FOff, NumFilterTypes };
-enum PlayMode { Poly, Mono, Legato };
-
-// Modulationsmatrisen: källor och mål
-enum ModSrc { SrcOff, SrcLfo1, SrcLfo2, SrcEnv3, SrcFEnv, SrcVel, SrcWheel, SrcRandom, SrcKey, SrcAfter, NumSrc };
-enum ModDst { DstOff, DstPos1, DstPos2, DstPos3, DstPosAll, DstForm1, DstForm2, DstForm3, DstLevel1, DstLevel2, DstLevel3,
-              DstPitch, DstPitch2, DstPitch3, DstCut1, DstCut2, DstCutBoth, DstReso, DstNoise, DstVol, DstPan,
-              DstMut1, DstMut2, DstMut3, NumDst };
-
-constexpr int kModSlots = 4;
-constexpr int kChunk = 16;   // kontrollsteg: modulering räknas om var 16:e sampel
-
-//==============================================================================
-struct OscP
+namespace midi
 {
-    int type = TypeWave, table = 0, oct = 0, mut = MutOff;
-    float pos = 0.0f, form = 0.0f, semi = 0.0f, fine = 0.0f, level = 0.0f, mamt = 0.0f;
-};
-
-struct ModSlot { int src = SrcOff, dst = DstOff; float amt = 0.0f; };
-
-struct Params
-{
-    std::array<OscP, 3> osc {};
-    float noise = 0.0f, spread = 0.3f, binaural = 0.0f;
-    // FILTER
-    int ftype1 = FLadder, ftype2 = FOff, froute = 0;
-    float cut1 = 2000.0f, reso1 = 0.2f, cut2 = 2000.0f, reso2 = 0.2f, fenv = 0.4f, fkey = 0.3f, fdrive = 0.2f, heat = 0.0f;
-    // KUVERT: filter, volym, kuvert 3 (a, d, s, r)
-    std::array<std::array<float, 4>, 3> env {{ { 0.002f, 0.3f, 0.0f, 0.2f }, { 0.002f, 0.4f, 0.8f, 0.15f }, { 0.002f, 0.5f, 0.0f, 0.3f } }};
-    // LFO
-    std::array<int, 2> lfoWave {};
-    std::array<float, 2> lfoHz { 2.0f, 0.5f };
-    std::array<ModSlot, kModSlots> mod {};
-    // SPEL
-    int playMode = Poly; float glide = 0.0f;
-    // EFFEKT
-    float drive = 0.0f, chorus = 0.0f, shimmer = 0.0f, rumSize = 0.5f, rumMix = 0.0f, width = 0.0f, gain = 1.0f;
-    // från MIDI
-    float modWheel = 0.0f, bend = 0.0f; // bend i halvtoner
-};
-
-//==============================================================================
-// Kuvert: linjär attack, exponentiell decay mot sustain och exponentiell release.
-struct Env
-{
-    enum Stage { Idle, Attack, Decay, Release };
-    Stage st = Idle;
-    float v = 0.0f, aInc = 1.0f, dCoef = 0.0f, rCoef = 0.0f, sus = 0.0f;
-
-    void set (const std::array<float, 4>& e, float fs) noexcept
-    {
-        aInc = 1.0f / (juce::jmax (0.0005f, e[0]) * fs);
-        dCoef = std::exp (-3.0f / (juce::jmax (0.003f, e[1]) * fs));
-        sus = juce::jlimit (0.0f, 1.0f, e[2]);
-        rCoef = std::exp (-3.0f / (juce::jmax (0.004f, e[3]) * fs));
-    }
-    void gate (bool hardRestart) noexcept { if (hardRestart) v = 0.0f; st = Attack; }
-    void release() noexcept { if (st != Idle) st = Release; }
-    void kill() noexcept { st = Idle; v = 0.0f; }
-
-    float next() noexcept
-    {
-        switch (st)
-        {
-            case Attack:  v += aInc; if (v >= 1.0f) { v = 1.0f; st = Decay; } break;
-            case Decay:   v = sus + (v - sus) * dCoef; break;
-            case Release: v *= rCoef; if (v < 0.0002f) kill(); break;
-            case Idle:    break;
-        }
-        return v;
-    }
-};
-
-//==============================================================================
-// En oscillators tillstånd i en röst. Alla fem typerna har sitt tillstånd här,
-// så att man kan byta typ mitt i en ton utan att något allokeras.
-struct OscVoice
-{
-    float phase = 0.0f, mphase = 0.0f, mfb = 0.0f;
-    Osc va;
-    std::array<float, 7> superPh {};   // MUTATOR SUPER: sju svävande kopior
-
-    // PARTIKEL
-    struct Grain { bool on = false; float ph = 0.0f, inc = 0.0f, age = 0.0f, len = 1.0f; const float* data = nullptr; };
-    std::array<Grain, 8> grains {};
-    float spawn = 0.0f;
-
-    // RESONATOR: åtta svängande moder
-    static constexpr int kModes = 8;
-    std::array<float, kModes> y1 {}, y2 {}, c1 {}, c2 {}, b {}, cont {};
-    int nModes = 0, burst = 0, burstLen = 1;
-    float exLp = 0.0f, contAmt = 0.0f;
-    float resHz = -1.0f, resPos = -1.0f, resForm = -1.0f;   // senast uträknade, räknas bara om vid ändring
-
-    void reset (float startPhase) noexcept
-    {
-        phase = startPhase; mphase = 0.0f; mfb = 0.0f;
-        va.reset (startPhase);
-        for (size_t k = 0; k < superPh.size(); ++k) superPh[k] = std::fmod (startPhase + 0.137f * (float) k * (float) k, 1.0f);
-        for (auto& g : grains) g.on = false;
-        spawn = 0.0f;
-        y1.fill (0.0f); y2.fill (0.0f);
-        exLp = 0.0f;
-        resHz = -1.0f;
-    }
-};
-
-inline float rand01 (juce::uint32& s) noexcept
-{
-    s ^= s << 13; s ^= s >> 17; s ^= s << 5;
-    return (float) (s >> 8) * (1.0f / 16777216.0f);
-}
-inline float randBi (juce::uint32& s) noexcept { return rand01 (s) * 2.0f - 1.0f; }
-
-// Resonatorns deltoner: sträng (harmonisk) -> stav/marimba -> klocka/platta
-inline float modeRatio (int k, float material) noexcept
-{
-    static const float harm[8] = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f };
-    static const float bar[8]  = { 1.0f, 2.756f, 5.404f, 8.933f, 13.34f, 18.64f, 24.81f, 31.87f };
-    static const float bell[8] = { 1.0f, 1.594f, 2.136f, 2.296f, 2.653f, 2.918f, 3.156f, 3.501f };
-    const float m = juce::jlimit (0.0f, 1.0f, material) * 2.0f;
-    if (m < 1.0f) return harm[k] + (bar[k] - harm[k]) * m;
-    return bar[k] + (bell[k] - bar[k]) * (m - 1.0f);
+constexpr int Frys = 24;    // C0  FRYS så länge tangenten hålls
+constexpr int Smalt = 25;   // C#0 SMÄLT: tätare, vildare moln
+constexpr int Stelna = 26;  // D0  STELNA: inga nya korn, bara svansen
+constexpr int Bakat = 27;   // D#0 BAKÅT: alla nya korn baklänges
 }
 
-inline float kernelRatio (float form) noexcept
+struct MidiEv { int offset; int note; float vel; bool on; };
+
+struct FormPatch
 {
-    static const float r[12] = { 0.5f, 1.0f, 1.41f, 2.0f, 3.0f, 3.5f, 4.0f, 5.0f, 6.0f, 7.0f, 9.0f, 11.0f };
-    return r[juce::jlimit (0, 11, (int) std::round (form * 11.0f))];
-}
-
-// Renderar en oscillator ett kontrollsteg (n <= kChunk sampel) och LÄGGER TILL i out.
-inline void renderOsc (OscVoice& s, int type, int table, float hz, float pos, float form, float level,
-                       int mut, float mamt, float* out, int n, float fs, juce::uint32& rng) noexcept
-{
-    if (level < 0.0005f) return;
-    const auto& bank = WaveBank::get();
-    const float dt = juce::jlimit (0.0f, 0.45f, hz / fs);
-    pos = juce::jlimit (0.0f, 1.0f, pos);
-    form = juce::jlimit (0.0f, 1.0f, form);
-    table = juce::jlimit (0, kNumTables - 1, table);
-    mamt = juce::jlimit (0.0f, 1.0f, mamt);
-    if (mamt < 0.001f) mut = MutOff;
-
-    switch (type)
-    {
-        case TypeWave:
-        {
-            const int mip = WaveBank::mipFor (hz * (mut == MutSync ? 1.0f + mamt * 6.0f : 1.0f), fs);
-            const float fpos = pos * (float) (kFrames - 1);
-            const int f0 = juce::jmin (kFrames - 2, (int) fpos);
-            const float fr = fpos - (float) f0;
-            const float* a = bank.frame (table, mip, f0);
-            const float* b = bank.frame (table, mip, f0 + 1);
-            const float w = 0.5f - 0.45f * form;   // BÖJ: trycker ihop första halvan av vågen
-            auto bend = [form, w] (float t) noexcept
-            {
-                return form > 0.001f ? (t < w ? 0.5f * t / w : 0.5f + 0.5f * (t - w) / (1.0f - w)) : t;
-            };
-            auto wrap = [] (float t) noexcept { return t - std::floor (t); };
-            const float tp = juce::MathConstants<float>::twoPi;
-
-            if (mut == MutSuper)
-            {
-                // SUPER: sju kopior av vågen, lite isär stämda, som en supersåg av vilken tabell som helst
-                static const float det[7] = { -1.0f, -0.62f, -0.3f, 0.0f, 0.3f, 0.62f, 1.0f };
-                static const float gain[7] = { 0.55f, 0.7f, 0.85f, 1.0f, 0.85f, 0.7f, 0.55f };
-                const float spreadSt = mamt * 0.45f;   // upp till knappt en halv halvton isär
-                std::array<float, 7> inc {};
-                for (size_t k = 0; k < 7; ++k) inc[k] = juce::jmin (0.45f, dt * std::exp2 (det[k] * spreadSt / 12.0f));
-                for (int i = 0; i < n; ++i)
-                {
-                    float sum = 0.0f;
-                    for (size_t k = 0; k < 7; ++k)
-                    {
-                        sum += gain[k] * readFrames (a, b, fr, bend (s.superPh[k]));
-                        s.superPh[k] += inc[k];
-                        if (s.superPh[k] >= 1.0f) s.superPh[k] -= 1.0f;
-                    }
-                    out[i] += level * sum * 0.32f;
-                    s.phase += dt; if (s.phase >= 1.0f) s.phase -= 1.0f;
-                }
-                break;
-            }
-
-            for (int i = 0; i < n; ++i)
-            {
-                const float t = s.phase;
-                float x;
-                switch (mut)
-                {
-                    case MutFm:     // FM: vågen vrider sin egen fas, metalliskt och skarpt
-                        x = readFrames (a, b, fr, bend (wrap (t + mamt * 0.32f * std::sin (tp * t))));
-                        break;
-                    case MutSync:   // SYNK: hårdsynk, vågen startar om flera gånger per period
-                        x = readFrames (a, b, fr, bend (wrap (t * (1.0f + mamt * 6.0f))));
-                        break;
-                    case MutPhase:  // FASDIFF: vågen minus en förskjuten kopia, som pulsbredd av vilken våg som helst
-                        x = 0.7f * (readFrames (a, b, fr, bend (t)) - readFrames (a, b, fr, bend (wrap (t + 0.5f - 0.45f * mamt))));
-                        break;
-                    default:
-                        x = readFrames (a, b, fr, bend (t));
-                        break;
-                }
-                if (mut == MutFold) x = fold (x, mamt);   // VECK
-                out[i] += level * x;
-                s.phase += dt;
-                if (s.phase >= 1.0f) s.phase -= 1.0f;
-            }
-            break;
-        }
-
-        case TypeParticle:
-        {
-            // TÄTHET: lite = glesa, långa korn. Mycket = täta, korta korn som sprakar och svävar.
-            const float interval = (0.11f + (0.012f - 0.11f) * form) * fs;
-            const float len = (0.16f + (0.035f - 0.16f) * form) * fs;
-            const float cents = 4.0f + 40.0f * form;
-            const float spray = 0.08f + 0.25f * form;
-            const float norm = 1.1f / std::sqrt (juce::jmax (1.0f, len / interval));
-            for (int i = 0; i < n; ++i)
-            {
-                s.spawn -= 1.0f;
-                if (s.spawn <= 0.0f)
-                {
-                    s.spawn = interval * (0.6f + 0.8f * rand01 (rng));
-                    for (auto& g : s.grains)
-                        if (! g.on)
-                        {
-                            const float ghz = hz * std::exp2 (randBi (rng) * cents / 1200.0f);
-                            const int fr = juce::jlimit (0, kFrames - 1, (int) std::round ((pos + randBi (rng) * spray) * (float) (kFrames - 1)));
-                            g.on = true; g.age = 0.0f; g.len = len * (0.8f + 0.4f * rand01 (rng));
-                            g.ph = rand01 (rng); g.inc = juce::jmin (0.45f, ghz / fs);
-                            g.data = bank.frame (table, WaveBank::mipFor (ghz, fs), fr);
-                            break;
-                        }
-                }
-                float sum = 0.0f;
-                for (auto& g : s.grains)
-                {
-                    if (! g.on) continue;
-                    const float u = g.age / g.len;
-                    const float win = 4.0f * u * (1.0f - u);
-                    const float idx = g.ph * (float) kTableSize;
-                    const int i0 = juce::jmin (kTableSize - 1, (int) idx);
-                    const float v = g.data[i0] + (idx - (float) i0) * (g.data[i0 + 1] - g.data[i0]);
-                    sum += v * win;
-                    g.ph += g.inc; if (g.ph >= 1.0f) g.ph -= 1.0f;
-                    g.age += 1.0f;
-                    if (g.age >= g.len) g.on = false;
-                }
-                out[i] += level * sum * norm;
-            }
-            break;
-        }
-
-        case TypeResonator:
-        {
-            // MATERIAL (pos): sträng -> stav -> klocka. KLANG (form): hur länge det ringer.
-            // räkna bara om deltonerna när tonhöjd, material eller klang faktiskt ändrats
-            if (std::abs (hz - s.resHz) > hz * 0.0006f || std::abs (pos - s.resPos) > 0.002f || std::abs (form - s.resForm) > 0.002f)
-            {
-                s.resHz = hz; s.resPos = pos; s.resForm = form;
-                static const float partGain[8] = { 1.0f, 0.6598f, 0.5170f, 0.4353f, 0.3807f, 0.3410f, 0.3105f, 0.2872f };   // 1 / (k+1)^0.6
-                const float T = 0.06f * std::pow (70.0f, form);
-                s.nModes = 0;
-                for (int k = 0; k < OscVoice::kModes; ++k)
-                {
-                    const float f = hz * modeRatio (k, pos);
-                    if (f > fs * 0.45f) break;
-                    const float w = juce::MathConstants<float>::twoPi * f / fs;
-                    const float Tk = T / (1.0f + 0.35f * (float) k);
-                    const float r = std::exp (-6.9f / (Tk * fs));
-                    s.c1[(size_t) k] = 2.0f * r * std::cos (w);
-                    s.c2[(size_t) k] = -r * r;
-                    s.b[(size_t) k] = std::sin (w) * partGain[k];
-                    s.cont[(size_t) k] = std::sqrt (2.0f * (1.0f - r));
-                    s.nModes = k + 1;
-                }
-            }
-            const float contAmt = form * form * form * 0.35f;   // vid lång klang: lite stråke som håller tonen vid liv
-            for (int i = 0; i < n; ++i)
-            {
-                const float nz = randBi (rng);
-                float ex = 0.0f;
-                if (s.burst > 0)
-                {
-                    ex = nz * (float) s.burst / (float) s.burstLen * 6.0f;
-                    --s.burst;
-                }
-                s.exLp += 0.35f * (ex - s.exLp);
-                float sum = 0.0f;
-                for (int k = 0; k < s.nModes; ++k)
-                {
-                    const float in = s.exLp + contAmt * nz * s.cont[(size_t) k];
-                    const float y = s.b[(size_t) k] * in + s.c1[(size_t) k] * s.y1[(size_t) k] + s.c2[(size_t) k] * s.y2[(size_t) k];
-                    s.y2[(size_t) k] = s.y1[(size_t) k];
-                    s.y1[(size_t) k] = y;
-                    sum += y;
-                }
-                out[i] += level * fastTanh (sum * 0.6f);
-            }
-            break;
-        }
-
-        case TypeKernel:
-        {
-            // INDEX (pos): hur mycket modulatorn vrider. RATIO (form): modulatorns tonhöjd.
-            const float mhz = hz * kernelRatio (form);
-            const float tame = juce::jlimit (0.15f, 1.0f, 3000.0f / juce::jmax (1.0f, mhz)); // höga toner får mindre index
-            const float index = pos * pos * 7.0f * tame;
-            const float mdt = juce::jlimit (0.0f, 0.45f, mhz / fs);
-            const float tp = juce::MathConstants<float>::twoPi;
-            for (int i = 0; i < n; ++i)
-            {
-                const float m = std::sin (tp * s.mphase + s.mfb * 0.25f * pos);
-                s.mfb = m;
-                out[i] += level * std::sin (tp * s.phase + index * m);
-                s.phase += dt;  if (s.phase >= 1.0f) s.phase -= 1.0f;
-                s.mphase += mdt; if (s.mphase >= 1.0f) s.mphase -= 1.0f;
-            }
-            break;
-        }
-
-        case TypeAnalog:
-        default:
-            for (int i = 0; i < n; ++i)
-                out[i] += level * 0.8f * (mut == MutFold ? fold (s.va.next (dt, pos, form), mamt) : s.va.next (dt, pos, form));
-            break;
-    }
-}
-
-//==============================================================================
-// En halva av en röst: tre oscillatorer och två filter. BINAURAL ger varje röst två halvor,
-// en för vänster och en för höger öra.
-struct Half
-{
-    std::array<OscVoice, 3> osc {};
-    Ladder lad[2];
-    Svf svf[2];
-    Comb comb[2];
-    OnePole fbHp;        // ÖVERHETTNING: återkopplingen utan likström
-    float last = 0.0f;
-    juce::uint32 rng = 1;
-
-    void reset (float phaseOffset) noexcept
-    {
-        for (int o = 0; o < 3; ++o) osc[(size_t) o].reset (std::fmod ((float) o * 0.31f + phaseOffset, 1.0f));
-        for (int f = 0; f < 2; ++f) { lad[f].reset(); svf[f].reset(); comb[f].reset(); }
-        last = 0.0f; fbHp.z = 0.0f;
-    }
-
-    float runFilter (int which, int type, float x, float k, float drive) noexcept
-    {
-        switch (type)
-        {
-            case FLadder: return lad[which].process (x, k, drive);
-            case FLp12:   return svf[which].process (x, Svf::LP);
-            case FBand:   return svf[which].process (x, Svf::BP);
-            case FHp:     return svf[which].process (x, Svf::HP);
-            case FNotch:  return svf[which].process (x, Svf::Notch);
-            case FComb:   return comb[which].process (x);
-            default:      return x;
-        }
-    }
+    bool on = false;
+    int steps = 16, hits = 4, rot = 0, rate = 2, back = 2, korn = 1;
+    float langd = 0.8f, ton = 0.0f, bakl = 0.0f, niva = 0.8f;
 };
 
-struct Voice
+struct Patch
 {
-    std::array<Half, 2> half {};
-    Env fenv, aenv, menv;
-    int note = -1;
-    float vel = 1.0f, pitch = 60.0f, target = 60.0f, detune = 0.0f, basePan = 0.0f, rnd = 0.0f, fs = 96000.0f;
-    bool held = false, sustained = false;
-    juce::uint32 age = 0, rng = 1;
-
-    bool active() const noexcept { return aenv.st != Env::Idle; }
-
-    void start (int n, float velocity, float fromPitch, bool retrigger, juce::uint32 stamp, float binaural) noexcept
-    {
-        note = n; target = (float) n;
-        pitch = fromPitch >= 0.0f ? fromPitch : (float) n;
-        vel = velocity;
-        held = true; sustained = false; age = stamp;
-        rnd = randBi (rng);
-        if (retrigger || ! active())
-        {
-            const bool wasSilent = ! active();
-            if (wasSilent)
-            {
-                half[0].reset (0.0f);
-                half[1].reset (binaural * (0.23f + 0.2f * rand01 (rng)));   // höger halva startar på en annan fas
-            }
-            for (auto& h : half)
-                for (auto& o : h.osc)
-                {
-                    o.burstLen = juce::jmax (1, (int) (fs * (0.003f + 0.004f * (1.0f - vel))));
-                    o.burst = o.burstLen;
-                }
-            fenv.gate (true);
-            menv.gate (true);
-            aenv.gate (wasSilent);
-        }
-    }
-
-    void glideTo (int n) noexcept { note = n; target = (float) n; held = true; }
-    void release() noexcept { held = false; fenv.release(); aenv.release(); menv.release(); }
-
-    // Lägger till i L/R (oversamplad takt). lfo[l][side]: LFO l för vänster (0) och höger (1) halva.
-    void render (float* L, float* R, int start, int end, const Params& p, const float* const (&lfo)[2][2],
-                 float aftertouch) noexcept
-    {
-        const float velAmp = (0.55f + 0.45f * vel) * (p.playMode == Poly ? 0.55f : 1.0f);
-        const float envOct = p.fenv * 7.0f * (0.75f + 0.25f * vel);
-        const float drive = 1.0f + p.fdrive * 4.0f;
-        const bool twoHalves = p.binaural > 0.001f;
-        const float heat = juce::jlimit (0.0f, 1.0f, p.heat);
-        const float heatGain = 1.0f + 2.5f * heat, heatComp = 1.0f / (1.0f + 1.2f * heat);
-        float buf[2][kChunk];
-        float amp[kChunk];
-
-        for (int i = start; i < end; i += kChunk)
-        {
-            if (! active()) break;
-            const int n = juce::jmin (kChunk, end - i);
-
-            // GLID
-            const float gc = p.glide > 0.001f ? 1.0f - std::exp (-3.0f * (float) n / (p.glide * fs)) : 1.0f;
-            pitch += (target - pitch) * gc;
-
-            // kuverten räknas en gång, delas av båda halvorna
-            const float fe = fenv.v, me = menv.v;
-            for (int j = 0; j < n; ++j)
-            {
-                fenv.next(); menv.next();
-                amp[j] = aenv.next() * velAmp;
-            }
-
-            float volMod = 1.0f, panMod = 0.0f;
-            for (int side = 0; side < (twoHalves ? 2 : 1); ++side)
-            {
-                auto& h = half[(size_t) side];
-                const float sideSign = side == 0 ? -1.0f : 1.0f;
-                const float bin = twoHalves ? p.binaural * sideSign : 0.0f;
-
-                // MODULATION: källornas värden just nu (varje halva har sin egen LFO-fas)
-                float src[NumSrc] {};
-                src[SrcLfo1] = lfo[0][side][i]; src[SrcLfo2] = lfo[1][side][i];
-                src[SrcEnv3] = me; src[SrcFEnv] = fe; src[SrcVel] = vel;
-                src[SrcWheel] = p.modWheel; src[SrcRandom] = rnd;
-                src[SrcKey] = juce::jlimit (-1.0f, 1.0f, ((float) note - 60.0f) / 24.0f);
-                src[SrcAfter] = aftertouch;
-                float d[NumDst] {};
-                for (const auto& m : p.mod)
-                    if (m.src > SrcOff && m.src < NumSrc && m.dst > DstOff && m.dst < NumDst)
-                        d[m.dst] += m.amt * src[m.src];
-                if (side == 0) { volMod = juce::jlimit (0.0f, 2.0f, 1.0f + d[DstVol]); panMod = d[DstPan]; }
-
-                // binaural: halvorna stäms isär några cent och filtren glider isär
-                const float basePitch = pitch + p.bend + d[DstPitch] * 12.0f + bin * 0.09f;
-
-                float* bb = buf[side];
-                std::fill (bb, bb + n, 0.0f);
-                for (int o = 0; o < 3; ++o)
-                {
-                    const auto& op = p.osc[(size_t) o];
-                    const float level = juce::jlimit (0.0f, 1.0f, op.level + d[DstLevel1 + o]);
-                    if (level < 0.0005f) continue;
-                    const float extra = o == 1 ? d[DstPitch2] * 12.0f : (o == 2 ? d[DstPitch3] * 12.0f : 0.0f);
-                    const float pm = basePitch + 12.0f * (float) op.oct + op.semi + op.fine * 0.01f + extra
-                                   + detune * p.spread * 0.08f * (float) (o - 1);
-                    const float pos = op.pos + d[DstPos1 + o] + d[DstPosAll] + bin * 0.04f;
-                    const float form = op.form + d[DstForm1 + o];
-                    renderOsc (h.osc[(size_t) o], op.type, op.table, mtof (pm), pos, form, level * 0.6f,
-                               op.mut, op.mamt + d[DstMut1 + o], bb, n, fs, h.rng);
-                }
-
-                // FILTER: koefficienter en gång per steg
-                const float keyOct = p.fkey * ((float) note - 60.0f) / 12.0f;
-                const float spreadOct = bin * 0.22f;
-                const float c1 = p.cut1 * std::exp2 (envOct * fe + keyOct + spreadOct + (d[DstCut1] + d[DstCutBoth]) * 5.0f);
-                const float c2 = p.cut2 * std::exp2 (envOct * fe + keyOct - spreadOct + (d[DstCut2] + d[DstCutBoth]) * 5.0f);
-                const float r1 = juce::jlimit (0.0f, 1.0f, p.reso1 + d[DstReso] * 0.5f);
-                const float r2 = juce::jlimit (0.0f, 1.0f, p.reso2 + d[DstReso] * 0.5f);
-                auto setF = [&] (int w, int type, float c, float r)
-                {
-                    if (type == FLadder) h.lad[w].set (c, fs);
-                    else if (type == FComb) h.comb[w].set (c, r, fs);
-                    else if (type != FOff) h.svf[w].set (c, r, fs);
-                };
-                setF (0, p.ftype1, c1, r1);
-                setF (1, p.ftype2, c2, r2);
-                const float k1 = juce::jmin (3.75f, r1 * 3.6f), k2 = juce::jmin (3.75f, r2 * 3.6f);
-                const float noise = juce::jlimit (0.0f, 1.0f, p.noise + d[DstNoise]) * 0.5f;
-                h.fbHp.setCutoff (60.0f, fs);
-
-                for (int j = 0; j < n; ++j)
-                {
-                    float x = bb[j] + randBi (h.rng) * noise;
-                    if (heat > 0.001f)
-                    {
-                        // ÖVERHETTNING: utgången tillbaka in i filtret, genom mättning. Tjockt och smutsigt.
-                        x = fastTanh ((x + heat * 0.85f * h.fbHp.hp (h.last)) * heatGain) * heatComp;
-                    }
-                    if (p.ftype1 != FLadder && p.fdrive > 0.001f) x = fastTanh (x * drive) / drive;
-                    float y;
-                    if (p.froute == 0)
-                        y = h.runFilter (1, p.ftype2, h.runFilter (0, p.ftype1, x, k1, drive), k2, 1.0f);
-                    else
-                        y = 0.6f * (h.runFilter (0, p.ftype1, x, k1, drive) + h.runFilter (1, p.ftype2, x, k2, 1.0f));
-                    h.last = y;
-                    bb[j] = y;
-                }
-            }
-
-            const float pan = juce::jlimit (-1.0f, 1.0f, basePan + panMod);
-            const float pa = (pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
-            const float panL = std::cos (pa) * juce::MathConstants<float>::sqrt2;
-            const float panR = std::sin (pa) * juce::MathConstants<float>::sqrt2;
-            const float* right = twoHalves ? buf[1] : buf[0];
-            for (int j = 0; j < n; ++j)
-            {
-                const float g = amp[j] * volMod;
-                L[i + j] += buf[0][j] * g * panL;
-                R[i + j] += right[j] * g * panR;
-            }
-        }
-    }
+    int source = 0;
+    bool frys = false, klav = false;
+    float omsmalt = 0.0f, skanna = 0.0f;
+    float tathet = 12.0f, storlekMs = 120.0f, position = 0.15f, jitter = 0.2f;
+    float tonhojd = 0.0f, spridning = 0.0f, baklanges = 0.0f, stereo = 0.5f, moln = 0.7f;
+    int skala = 0, form = 0;
+    std::array<FormPatch, kForms> forms;
+    int ettanBars = 4;
+    float dejavu = 0.8f, kaos = 0.15f;
+    float glod = 0.2f, filter = 0.0f, rymd = 0.25f, mix = 0.6f, outGain = 1.0f;
 };
 
-//==============================================================================
+// Filen att smälta (läses in på en bakgrundstråd, byts sedan in)
+struct FileData
+{
+    juce::AudioBuffer<float> buf;
+    double sampleRate = 48000.0;
+    juce::String name, path;
+    std::vector<float> peaks; // för vågformen i fönstret
+};
+
+inline uint32_t hash32 (uint32_t x)
+{
+    x ^= x >> 16; x *= 0x7feb352dU;
+    x ^= x >> 15; x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+inline float rnd (uint32_t a, uint32_t b, uint32_t c, uint32_t d = 0)
+{
+    const uint32_t h = hash32 (a * 0x9E3779B9U ^ hash32 (b * 0x85EBCA6BU ^ hash32 (c * 0xC2B2AE35U ^ hash32 (d + 0x27d4eb2fU))));
+    return (float) (h & 0xffffff) / (float) 0x1000000;
+}
+inline int64_t floorDiv (int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+inline int64_t imod (int64_t a, int64_t b) { const int64_t m = a % b; return m < 0 ? m + b : m; }
+inline bool euclid (int p, int steps, int hits, int rot)
+{
+    if (hits <= 0 || steps <= 0) return false;
+    const int q = (int) imod ((int64_t) p - rot, steps);
+    return ((int64_t) q * hits) % steps < hits;
+}
+
+// Tonhöjd i skalan för spridning: FRI, OKTAVER, KVINTER, MOLL, MOLL PENTA
+inline float quantize (float semis, int scale)
+{
+    if (scale == 0) return semis;
+    static const std::vector<int> sc[] = { {}, { 0 }, { 0, 7 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 3, 5, 7, 10 } };
+    const auto& s = sc[std::clamp (scale, 0, 4)];
+    const int r = (int) std::lround (semis);
+    const int oct = (int) floorDiv (r, 12), in = (int) imod (r, 12);
+    int best = s[0], bd = 99;
+    for (int v : s) { const int d = std::abs (v - in); if (d < bd) { bd = d; best = v; } }
+    if (12 - in < bd) best = 12; // närmare nästa oktav
+    return (float) (oct * 12 + best);
+}
+
 class Engine
 {
 public:
-    static constexpr int kVoices = 8;
+    static constexpr int kGrains = 96;
 
-    Engine() { WaveBank::get(); }   // tabellerna byggs här, aldrig i ljudtråden
+    // GUI läser dessa
+    struct GrainView { float pos; float age; float amp; bool fromFile; };
+    std::array<std::atomic<float>, kGrains> gvPos {}, gvAge {}, gvAmp {};
+    std::array<std::atomic<bool>, kGrains> gvFile {};
+    std::array<std::atomic<int>, kForms> formHits {};
+    std::atomic<double> ppqLive { 0.0 }, bpmLive { 120.0 };
+    std::atomic<int> writePosLive { 0 };
+    std::atomic<float> filePosLive { 0.0f };
+    std::atomic<int> gestureLive { -1 };
+    std::atomic<int> notesHeld { 0 };
+    std::atomic<float> inLevel { 0.0f }, outLevel { 0.0f };
 
-    void prepare (double sampleRate, int maxBlock)
+    const juce::AudioBuffer<float>& crucible() const { return deg; }
+    int crucibleLen() const { return degLen; }
+
+    void prepare (double sampleRate, int /*maxBlock*/)
     {
         sr = sampleRate;
-        os = std::make_unique<juce::dsp::Oversampling<float>> (2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
-        os->initProcessing ((size_t) maxBlock);
-        for (auto& l : lfoBuf) for (auto& b : l) b.assign ((size_t) maxBlock * 2 + kChunk + 16, 0.0f);
-        sendBuf.assign ((size_t) maxBlock + 16, 0.0f);
-        for (int i = 0; i < kVoices; ++i)
-        {
-            auto& v = voices[(size_t) i];
-            v.fs = (float) sr * 2.0f;
-            v.rng = 0x9e3779b9u * (juce::uint32) (i + 1);
-            v.half[0].rng = 0x85ebca6bu * (juce::uint32) (i + 1);
-            v.half[1].rng = 0xc2b2ae35u * (juce::uint32) (i + 7);
-            v.detune = (i % 2 == 0 ? 1.0f : -1.0f) * (0.4f + 0.6f * (float) (i / 2) / 3.0f);
-            for (auto& h : v.half) { h.comb[0].init(); h.comb[1].init(); }
-            v.aenv.kill(); v.fenv.kill(); v.menv.kill();
-        }
-        chorus.prepare (sr);
-        shimmer.prepare (sr, maxBlock);
-        valve.prepare (sr);
-        for (auto& d : dc) { d.setCutoff (15.0f, sr); d.z = 0.0f; }
-        lfo[0].rng = 4711; lfo[1].rng = 90210;
-        numHeld = 0; sustain = false; lastPitch = -1.0f;
+        degLen = (int) (sr * 8.0);
+        fbHpA = 1.0f - std::exp (-6.2831853f * 60.0f / (float) sr);
+        deg.setSize (2, degLen); deg.clear();
+        static const int fdnLen[] = { 1187, 1451, 1693, 2011 };
+        for (int i = 0; i < 4; ++i) fdn[(size_t) i].assign ((size_t) (fdnLen[i] * sr / 48000.0) + 1, 0.0f);
+        reset();
     }
 
-    int getLatency() const { return (int) std::round (os != nullptr ? os->getLatencyInSamples() : 0.0f) + valve.getLatency(); }
-
-    //--------------------------------------------------------------------------
-    void noteOn (int n, float velocity, const Params& p)
+    void reset()
     {
-        pushHeld (n);
-        if (p.playMode == Poly)
+        deg.clear();
+        writePos = 0;
+        for (auto& g : grains) g.active = false;
+        for (auto& d : fdn) std::fill (d.begin(), d.end(), 0.0f);
+        fdnPos.fill (0); fdnLp.fill (0.0f);
+        svf[0] = svf[1] = {};
+        cloudWait = 0.0;
+        lastStep.fill (INT64_MIN);
+        held.fill (false); heldVel.fill (0.0f);
+        gate = 0.0f; mixSm = 0.6f; outSm = 1.0f;
+        fbL = fbR = 0.0f; fbEnv = fbHpL = fbHpR = 0.0f;
+        filePos = 0.0;
+        clock = 0;
+    }
+
+    void setFile (std::shared_ptr<const FileData> f) { std::atomic_store (&pendingFile, std::move (f)); }
+
+    void process (const Patch& p, double bpm, double ppqStart, bool playing, float* L, float* R, int n,
+                  const MidiEv* ev = nullptr, int nEv = 0)
+    {
+        if (n <= 0) return;
+        // ny fil? byts in här, i ljudtråden, så att ingen läser en halv fil
+        if (auto f = std::atomic_load (&pendingFile); f != file) { file = f; filePos = 0.0; for (auto& g : grains) if (g.fromFile) g.active = false; }
+
+        const double beatsPerSample = bpm / 60.0 / sr;
+        samplesPerBeat = sr * 60.0 / std::max (20.0, bpm);
+        ppqLive.store (ppqStart); bpmLive.store (bpm);
+        const bool haveFile = file != nullptr && file->buf.getNumSamples() > 64;
+        const bool useFile = haveFile && p.source == SrcFil;
+        const bool feedFile = haveFile && p.source == SrcBada;
+        const bool frys = p.frys || held[(size_t) midi::Frys];
+        const bool stelna = held[(size_t) midi::Stelna];
+        const float smA = 1.0f - std::exp (-1.0f / (0.03f * (float) sr));
+        const float gateA = 1.0f - std::exp (-1.0f / (0.01f * (float) sr)), gateR = 1.0f - std::exp (-1.0f / (0.35f * (float) sr));
+        int ei = 0;
+        float inPk = 0.0f, outPk = 0.0f;
+
+        for (int i = 0; i < n; ++i, ++clock)
         {
-            auto& v = pickVoice (n);
-            const float from = (p.glide > 0.001f && lastPitch >= 0.0f) ? lastPitch : -1.0f;
-            setPan (v, p);
-            v.start (n, velocity, from, true, ++stamp, p.binaural);
+            while (ei < nEv && ev[ei].offset <= i) handleMidi (ev[ei++]);
+            const double ppq = ppqStart + i * beatsPerSample;
+            const float dryL = L[i], dryR = R[i];
+            inPk = std::max (inPk, std::max (std::abs (dryL), std::abs (dryR)));
+
+            // ---- filen spelar (skannar) i sin egen takt
+            float fileL = 0.0f, fileR = 0.0f;
+            if (haveFile)
+            {
+                const auto& fb = file->buf;
+                const int fl = fb.getNumSamples();
+                const double ratio = file->sampleRate / sr;
+                if (useFile)
+                {
+                    // FIL: läshuvudet står på Position och vandrar med SKANNA
+                    if (std::abs (p.skanna) < 0.005f) filePos = p.position * (fl - 1);
+                    else { filePos += p.skanna * ratio; filePos -= std::floor (filePos / fl) * fl; }
+                }
+                else if (feedFile)
+                {
+                    filePos += ratio; if (filePos >= fl) filePos -= fl;
+                    const int i0 = (int) filePos; const int i1 = i0 + 1 >= fl ? 0 : i0 + 1; const float fr = (float) (filePos - i0);
+                    fileL = fb.getSample (0, i0) + (fb.getSample (0, i1) - fb.getSample (0, i0)) * fr;
+                    fileR = fb.getSample (std::min (1, fb.getNumChannels() - 1), i0) + (fb.getSample (std::min (1, fb.getNumChannels() - 1), i1) - fb.getSample (std::min (1, fb.getNumChannels() - 1), i0)) * fr;
+                }
+            }
+
+            // ---- degeln fylls (om den inte är fryst). OMSMÄLTNING matar tillbaka kornen.
+            if (! frys)
+            {
+                deg.setSample (0, writePos, dryL + fileL + fbL * p.omsmalt);
+                deg.setSample (1, writePos, dryR + fileR + fbR * p.omsmalt);
+            }
+
+            // ---- klaviaturens grind
+            const bool anyHeld = notesHeld.load() > 0;
+            const float gateT = p.klav ? (anyHeld ? 1.0f : 0.0f) : 1.0f;
+            gate += (gateT - gate) * (gateT > gate ? gateA : gateR);
+
+            // ---- molnet
+            const float dens = p.tathet * (held[(size_t) midi::Smalt] ? 3.0f : 1.0f);
+            if (! stelna && dens > 0.01f && p.moln > 0.001f && (! p.klav || anyHeld))
+            {
+                cloudWait -= 1.0;
+                if (cloudWait <= 0.0)
+                {
+                    cloudWait += sr / dens * (0.4 + 1.2 * cloudRng.uni());
+                    spawnCloud (p, useFile);
+                }
+            }
+
+            // ---- gjutformarna
+            if (playing && ! stelna)
+                for (int f = 0; f < kForms; ++f)
+                {
+                    const auto& fp = p.forms[(size_t) f];
+                    if (! fp.on) continue;
+                    const double sb = rateBeats (fp.rate);
+                    const double len = p.ettanBars > 0 ? 4.0 * p.ettanBars : 16.0;
+                    const int64_t period = (int64_t) std::floor (ppq / len + 1.0e-9);
+                    const double anchor = p.ettanBars > 0 ? period * len : 0.0;
+                    const int64_t step = (int64_t) std::floor ((ppq - anchor) / sb + 1.0e-6);
+                    const int64_t key = period * 100000 + step;
+                    if (key == lastStep[(size_t) f]) continue;
+                    const double frac = (ppq - anchor) / sb - (double) step;
+                    lastStep[(size_t) f] = key;
+                    if (frac > 0.3) continue;
+                    const int pos = (int) imod (step, std::max (1, fp.steps));
+                    if (! euclid (pos, fp.steps, fp.hits, fp.rot)) continue;
+                    if (p.klav && ! anyHeld) continue;
+                    castForm (p, f, step, period, sb, useFile);
+                }
+
+            // ---- kornen
+            float wl = 0.0f, wr = 0.0f;
+            for (auto& g : grains) if (g.active) grainSample (g, wl, wr, useFile);
+            wl *= gate; wr *= gate;
+            // OMSMÄLTNING: kornen matas tillbaka in i degeln. En egen nivåkontroll gör att slingan
+            // aldrig kan växa sig större än sig själv, och ett lågfilter hindrar mullret från att byggas upp.
+            {
+                fbEnv = fbEnv * 0.9995f + std::max (std::abs (wl), std::abs (wr)) * 0.0005f;
+                const float fbG = fbEnv > 0.2f ? 0.2f / fbEnv : 1.0f;
+                fbHpL += (wl - fbHpL) * fbHpA; fbHpR += (wr - fbHpR) * fbHpA;
+                fbL = std::tanh ((wl - fbHpL) * fbG) * 0.85f;
+                fbR = std::tanh ((wr - fbHpR) * fbG) * 0.85f;
+            }
+
+            // ---- ässjan: glöd, filter, rymd
+            if (p.glod > 0.001f)
+            {
+                const float d = 1.0f + p.glod * 6.0f, nrm = 1.0f / std::tanh (d * 0.6f);
+                wl = std::tanh (wl * d * 0.6f) * nrm * 0.8f + wl * 0.2f;
+                wr = std::tanh (wr * d * 0.6f) * nrm * 0.8f + wr * 0.2f;
+            }
+            if (std::abs (p.filter) > 0.01f)
+            {
+                const bool hp = p.filter > 0.0f;
+                const float fc = hp ? 20.0f * std::pow (150.0f, p.filter) : 20000.0f * std::pow (0.01f, -p.filter);
+                const float g = std::tan (3.14159265f * std::min (fc, 0.45f * (float) sr) / (float) sr), k = 1.2f;
+                float out[2] = { wl, wr };
+                for (int c = 0; c < 2; ++c)
+                {
+                    auto& s = svf[c];
+                    const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+                    const float v3 = out[c] - s.ic2, v1 = a1 * s.ic1 + a2 * v3, v2 = s.ic2 + a2 * s.ic1 + a3 * v3;
+                    s.ic1 = 2 * v1 - s.ic1; s.ic2 = 2 * v2 - s.ic2;
+                    out[c] = hp ? out[c] - k * v1 - v2 : v2;
+                }
+                wl = out[0]; wr = out[1];
+            }
+            if (p.rymd > 0.001f) rymd (wl, wr, p.rymd);
+
+            mixSm += (p.mix - mixSm) * smA;
+            outSm += (p.outGain - outSm) * smA;
+            float yl = (dryL * (1.0f - mixSm) + wl * mixSm) * outSm;
+            float yr = (dryR * (1.0f - mixSm) + wr * mixSm) * outSm;
+            yl = safe (yl); yr = safe (yr);
+            L[i] = yl; R[i] = yr;
+            outPk = std::max (outPk, std::max (std::abs (yl), std::abs (yr)));
+
+            if (! frys) { if (++writePos >= degLen) writePos = 0; }
+        }
+
+        // till GUI:t
+        writePosLive.store (writePos);
+        filePosLive.store (haveFile ? (float) (filePos / file->buf.getNumSamples()) : 0.0f);
+        for (int k = 0; k < kGrains; ++k)
+        {
+            const auto& g = grains[(size_t) k];
+            gvAmp[(size_t) k].store (g.active ? g.amp : 0.0f, std::memory_order_relaxed);
+            gvPos[(size_t) k].store ((float) (g.fromFile && haveFile ? g.pos / file->buf.getNumSamples() : g.pos / std::max (1, degLen)), std::memory_order_relaxed);
+            gvAge[(size_t) k].store (g.len > 0 ? (float) g.t / (float) g.len : 1.0f, std::memory_order_relaxed);
+            gvFile[(size_t) k].store (g.fromFile, std::memory_order_relaxed);
+        }
+        int gst = -1; for (int nn : { midi::Frys, midi::Smalt, midi::Stelna, midi::Bakat }) if (held[(size_t) nn]) gst = nn;
+        gestureLive.store (gst);
+        inLevel.store (std::max (inPk, inLevel.load() * 0.85f));
+        outLevel.store (std::max (outPk, outLevel.load() * 0.85f));
+    }
+
+    std::shared_ptr<const FileData> currentFile() const { return std::atomic_load (&pendingFile); }
+
+private:
+    struct Grain
+    {
+        bool active = false, fromFile = false;
+        double pos = 0.0, inc = 1.0;
+        int len = 1, t = 0, win = 0;
+        float amp = 0.0f, pl = 0.7f, pr = 0.7f;
+    };
+    struct Svf { float ic1 = 0, ic2 = 0; };
+
+    struct Rng
+    {
+        uint32_t s = 0x2545F491;
+        inline float uni() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) (s & 0xffffff) / (float) 0x1000000; }
+        inline float bi() { return uni() * 2.0f - 1.0f; }
+    };
+
+    static inline float safe (float x)
+    {
+        const float a = std::abs (x);
+        return a <= 0.8f ? x : std::copysign (0.8f + 0.2f * std::tanh ((a - 0.8f) / 0.2f), x);
+    }
+
+    void handleMidi (const MidiEv& e)
+    {
+        if (e.note < 0 || e.note > 127) return;
+        if (e.note >= 36)
+        {
+            if (e.on && ! held[(size_t) e.note]) notesHeld.fetch_add (1);
+            if (! e.on && held[(size_t) e.note]) notesHeld.fetch_sub (1);
+        }
+        held[(size_t) e.note] = e.on;
+        heldVel[(size_t) e.note] = e.on ? e.vel : 0.0f;
+    }
+
+    // En hållen tangent (slumpad) som tonhöjd relativt C3, eller 0 om ingen hålls
+    float keyOffset (float& vel)
+    {
+        int count = 0;
+        for (int k = 36; k < 128; ++k) if (held[(size_t) k]) ++count;
+        vel = 1.0f;
+        if (count == 0) return 0.0f;
+        int pick = (int) (cloudRng.uni() * (float) count);
+        for (int k = 36; k < 128; ++k)
+            if (held[(size_t) k] && pick-- == 0) { vel = 0.4f + 0.6f * heldVel[(size_t) k]; return (float) (k - 60); }
+        return 0.0f;
+    }
+
+    Grain* freeGrain()
+    {
+        for (auto& g : grains) if (! g.active) return &g;
+        // alla upptagna: ta det som har kommit längst
+        Grain* best = &grains[0];
+        for (auto& g : grains) if ((float) g.t / (float) g.len > (float) best->t / (float) best->len) best = &g;
+        return best;
+    }
+
+    // Startar ett korn. back = hur många sampel bakom "nu" (degeln) eller läshuvudet (filen).
+    Grain* startGrain (bool fromFile, double back, int lenSamples, float semis, bool reverse, float amp, float pan, int win)
+    {
+        auto* g = freeGrain();
+        const double ratio = fromFile && file != nullptr ? file->sampleRate / sr : 1.0;
+        const double rate = std::pow (2.0, semis / 12.0) * ratio;
+        lenSamples = std::max (32, lenSamples);
+        g->fromFile = fromFile;
+        g->inc = reverse ? -rate : rate;
+        g->len = lenSamples;
+        g->t = 0;
+        g->win = win;
+        g->amp = amp;
+        const float pn = std::clamp (pan, -1.0f, 1.0f);
+        g->pl = std::sqrt (0.5f * (1.0f - pn)); g->pr = std::sqrt (0.5f * (1.0f + pn));
+        if (fromFile && file != nullptr)
+        {
+            const double fl = file->buf.getNumSamples();
+            double start = filePos - back;
+            if (reverse) start += lenSamples * rate;   // baklänges: börja där kornet annars slutat
+            g->pos = start - std::floor (start / fl) * fl;
         }
         else
         {
-            auto& v = voices[0];
-            for (int i = 1; i < kVoices; ++i) voices[(size_t) i].release();
-            setPan (v, p);
-            const bool playing = v.active() && v.held;
-            if (p.playMode == Legato && playing)
-                v.glideTo (n);                                // bunden: ingen ny attack, bara glid
-            else
-                v.start (n, velocity, (playing || p.glide > 0.001f) && lastPitch >= 0.0f ? lastPitch : -1.0f, true, ++stamp, p.binaural);
-            if (! playing || p.playMode == Mono) v.vel = velocity;
+            // degeln: kornet får aldrig springa förbi skrivhuvudet (eller läsa det som snart skrivs över)
+            const double need = std::max (0.0, lenSamples * (rate - 1.0)) + 64.0;
+            back = std::clamp (std::max (back, need), 64.0, (double) degLen - lenSamples * rate - 64.0);
+            double start = (double) writePos - back;
+            if (reverse) start += lenSamples * rate;
+            g->pos = start - std::floor (start / degLen) * degLen;
         }
-        lastPitch = (float) n;
+        g->active = true;
+        return g;
     }
 
-    void noteOff (int n, const Params& p)
+    void spawnCloud (const Patch& p, bool useFile)
     {
-        popHeld (n);
-        if (p.playMode == Poly)
+        float vel = 1.0f;
+        const float key = keyOffset (vel);
+        float semis = p.tonhojd + key;
+        if (p.spridning > 0.01f) semis += quantize (cloudRng.bi() * p.spridning, p.skala);
+        const int len = (int) (p.storlekMs * 0.001 * sr * (0.8 + 0.4 * cloudRng.uni()));
+        const bool rev = held[(size_t) midi::Bakat] || cloudRng.uni() < p.baklanges;
+        double back;
+        if (useFile) back = (cloudRng.bi() * 0.5) * p.jitter * sr;   // runt läshuvudet
+        else back = (double) p.position * (degLen - sr * 0.5) + cloudRng.uni() * p.jitter * sr * 1.5;
+        const float pan = cloudRng.bi() * p.stereo;
+        // fler korn i luften = lite tystare vart och ett
+        // hur många korn som ligger på varandra: fler = tystare vart och ett, så att molnet inte växer
+        const float dens = std::max (1.0f, p.tathet * p.storlekMs * 0.001f);
+        const float amp = p.moln * vel / std::pow (dens, 0.75f) * 0.9f;
+        startGrain (useFile, back, len, semis, rev, amp, pan, p.form);
+    }
+
+    // En gjutform slår: en skur av korn ur degeln, i takt
+    void castForm (const Patch& p, int f, int64_t step, int64_t period, double stepBeats, bool useFile)
+    {
+        const auto& fp = p.forms[(size_t) f];
+        // DÉJÀ VU: slumpen hämtas ur en låst nyckel så att perioden upprepas
+        const uint32_t base = (uint32_t) (f * 7919);
+        const bool lock = rnd (base, (uint32_t) step, (uint32_t) period, 5) < p.dejavu;
+        const uint32_t k = lock ? (uint32_t) step : (uint32_t) (step + period * 1000003);
+        if (rnd (base, k, 1) < p.kaos * 0.25f && imod (step, std::max (1, fp.steps)) != fp.rot) return; // kaos: slaget faller bort
+        float vel = 1.0f;
+        const float key = keyOffset (vel);
+        float semis = p.tonhojd + fp.ton + key;
+        if (rnd (base, k, 2) < p.kaos * 0.2f) semis += rnd (base, k, 3) < 0.5f ? 12.0f : -12.0f;
+        double backB = backBeats (fp.back);
+        if (backB < 0.0) { static const double opts[] = { 0.25, 0.5, 1.0, 2.0, 4.0 }; backB = opts[(int) (rnd (base, k, 4) * 5.0f) % 5]; }
+        const double stepSamples = stepBeats * samplesPerBeat;
+        const int korn = std::max (1, fp.korn);
+        const int len = (int) (stepSamples * fp.langd / korn);
+        const bool rev = held[(size_t) midi::Bakat] || rnd (base, k, 6) < fp.bakl;
+        for (int r = 0; r < korn; ++r)
         {
-            for (auto& v : voices)
-                if (v.held && v.note == n)
-                {
-                    if (sustain) { v.held = false; v.sustained = true; }
-                    else v.release();
-                }
-            return;
+            // alla korn i skuren läser samma bit (som en beat-repeat) men startar efter varandra
+            auto* g = startGrain (useFile, backB * samplesPerBeat, len, semis, rev, fp.niva * vel * (r == 0 ? 1.0f : 0.8f),
+                                  (r % 2 ? 0.3f : -0.3f) * p.stereo, p.form == 0 ? (int) WHard : p.form);
+            g->t = -(int) (r * stepSamples / korn);
         }
-        auto& v = voices[0];
-        if (v.note != n) return;
-        if (numHeld > 0)
+        formHits[(size_t) f].fetch_add (1, std::memory_order_relaxed);
+    }
+
+    inline float window (int type, float x) const
+    {
+        switch (type)
         {
-            const int back = held[(size_t) numHeld - 1];        // tillbaka till tangenten som fortfarande hålls
-            if (p.playMode == Legato) v.glideTo (back);
-            else v.start (back, v.vel, (float) n, true, ++stamp, p.binaural);
-            lastPitch = (float) back;
+            case WHard: { const float e = 0.08f; return x < e ? x / e : (x > 1.0f - e ? (1.0f - x) / e : 1.0f); }
+            case WSlag: return x < 0.02f ? x / 0.02f : std::exp (-4.0f * (x - 0.02f)) * (1.0f - std::pow (x, 8.0f));
+            case WBak:  return x > 0.97f ? (1.0f - x) / 0.03f : std::exp (-4.0f * (0.97f - x)) * (1.0f - std::pow (1.0f - x, 8.0f));
+            default:    return 0.5f - 0.5f * std::cos (6.2831853f * x);
         }
-        else if (sustain) { v.held = false; v.sustained = true; }
-        else v.release();
     }
 
-    void setSustain (bool on)
+    inline void grainSample (Grain& g, float& l, float& r, bool /*useFile*/)
     {
-        sustain = on;
-        if (! on)
-            for (auto& v : voices)
-                if (v.sustained) { v.sustained = false; v.release(); }
-    }
-
-    void allOff()
-    {
-        for (auto& v : voices) v.release();
-        numHeld = 0;
-    }
-
-    void panic()
-    {
-        for (auto& v : voices) { v.aenv.kill(); v.fenv.kill(); v.menv.kill(); }
-        numHeld = 0;
-        chorus.prepare (sr);
-        shimmer.reset();
-    }
-
-    //--------------------------------------------------------------------------
-    void process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, const Params& p,
-                  const std::function<void (const juce::MidiMessage&)>& onController)
-    {
-        const int n = buffer.getNumSamples();
-        buffer.clear();
-        auto* outL = buffer.getWritePointer (0);
-        auto* outR = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : outL;
-
-        juce::dsp::AudioBlock<float> block (buffer);
-        auto up = os->processSamplesUp (block.getSubsetChannelBlock (0, (size_t) juce::jmin (2, buffer.getNumChannels())));
-        const int un = (int) up.getNumSamples();
-        auto* uL = up.getChannelPointer (0);
-        auto* uR = up.getNumChannels() > 1 ? up.getChannelPointer (1) : uL;
-        juce::FloatVectorOperations::clear (uL, un);
-        if (uR != uL) juce::FloatVectorOperations::clear (uR, un);
-
-        const float fsUp = (float) sr * 2.0f;
-        for (auto& v : voices)
+        if (g.t < 0) { ++g.t; return; } // väntar på sin tur i skuren
+        const juce::AudioBuffer<float>* src = &deg;
+        int len = degLen;
+        if (g.fromFile)
         {
-            v.fenv.set (p.env[0], fsUp);
-            v.aenv.set (p.env[1], fsUp);
-            v.menv.set (p.env[2], fsUp);
+            if (file == nullptr) { g.active = false; return; }
+            src = &file->buf; len = file->buf.getNumSamples();
         }
-
-        // LFO 1 och 2, en gång för alla röster. Höger halva får en förskjuten fas (BINAURAL).
-        for (int l = 0; l < 2; ++l)
-        {
-            auto& st = lfo[l];
-            const float inc = p.lfoHz[(size_t) l] / fsUp;
-            const float offset = p.binaural * 0.25f;
-            float* outA = lfoBuf[(size_t) l][0].data();
-            float* outB = lfoBuf[(size_t) l][1].data();
-            const int wave = p.lfoWave[(size_t) l];
-            auto shape = [&st, wave] (float ph) noexcept
-            {
-                switch (wave)
-                {
-                    case 0: return std::sin (ph * juce::MathConstants<float>::twoPi);
-                    case 1: return 1.0f - 4.0f * std::abs (ph - 0.5f);
-                    case 2: return 1.0f - 2.0f * ph;                         // såg ned
-                    case 3: return ph < 0.5f ? 1.0f : -1.0f;
-                    case 4: return st.next;                                  // slump, hackig
-                    default:                                                 // mjuk slump
-                    {
-                        const float s = 0.5f - 0.5f * std::cos (ph * juce::MathConstants<float>::pi);
-                        return st.prev + (st.next - st.prev) * s;
-                    }
-                }
-            };
-            for (int i = 0; i < un; ++i)
-            {
-                st.phase += inc;
-                if (st.phase >= 1.0f) { st.phase -= 1.0f; st.prev = st.next; st.next = randBi (st.rng); }
-                float phB = st.phase + offset;
-                if (phB >= 1.0f) phB -= 1.0f;
-                st.smooth  += (shape (st.phase) - st.smooth) * 0.02f;    // rundar hörnen så att inget klickar
-                st.smoothB += (shape (phB) - st.smoothB) * 0.02f;
-                outA[i] = st.smooth;
-                outB[i] = st.smoothB;
-            }
-        }
-
-        int pos = 0;
-        for (const auto meta : midi)
-        {
-            const int at = juce::jlimit (0, n, meta.samplePosition) * 2;
-            renderVoices (uL, uR, pos, at, p);
-            pos = at;
-            const auto m = meta.getMessage();
-            if (m.isNoteOn()) noteOn (m.getNoteNumber(), m.getFloatVelocity(), p);
-            else if (m.isNoteOff()) noteOff (m.getNoteNumber(), p);
-            else if (m.isSustainPedalOn()) setSustain (true);
-            else if (m.isSustainPedalOff()) setSustain (false);
-            else if (m.isAllNotesOff() || m.isAllSoundOff()) allOff();
-            else if (m.isChannelPressure()) aftertouch = (float) m.getChannelPressureValue() / 127.0f;
-            else if (onController) onController (m);
-        }
-        renderVoices (uL, uR, pos, un, p);
-
-        auto downBlock = block.getSubsetChannelBlock (0, (size_t) juce::jmin (2, buffer.getNumChannels()));
-        os->processSamplesDown (downBlock);
-
-        // DRIV: mjuk mättnad på hela ljudet
-        const float drv = 1.0f + p.drive * 6.0f;
-        const float comp = 1.0f / fastTanh (drv * 0.5f) * 0.5f;
-        for (int i = 0; i < n; ++i)
-        {
-            float l = dc[0].hp (outL[i]), r = dc[1].hp (outR[i]);
-            if (p.drive > 0.001f) { l = fastTanh (l * drv) * comp; r = fastTanh (r * drv) * comp; }
-            outL[i] = l; outR[i] = r;
-        }
-
-        // KÖR
-        if (p.chorus > 0.001f) chorus.process (outL, outR, n, p.chorus);
-
-        // SHIMMER-RUM
-        if (p.rumMix > 0.001f || p.shimmer > 0.001f)
-            shimmer.process (outL, outR, n, p.rumMix, p.rumSize, p.shimmer);
-
-        // BREDD: mitt/sida, mer sida = bredare
-        if (p.width > 0.001f)
-        {
-            const float sideGain = 1.0f + 1.2f * p.width, midGain = 1.0f - 0.15f * p.width;
-            for (int i = 0; i < n; ++i)
-            {
-                const float m = 0.5f * (outL[i] + outR[i]), s = 0.5f * (outL[i] - outR[i]);
-                outL[i] = m * midGain + s * sideGain;
-                outR[i] = m * midGain - s * sideGain;
-            }
-        }
-
-        for (int i = 0; i < n; ++i) { outL[i] *= p.gain; outR[i] *= p.gain; }
-        reduction = valve.process (outL, outR, n);
+        const float x = (float) g.t / (float) g.len;
+        const float w = window (g.win, x) * g.amp;
+        const int i0 = (int) g.pos; const int i1 = i0 + 1 >= len ? 0 : i0 + 1; const float fr = (float) (g.pos - i0);
+        const int ch1 = std::min (1, src->getNumChannels() - 1);
+        const float sl = src->getSample (0, i0) + (src->getSample (0, i1) - src->getSample (0, i0)) * fr;
+        const float sR = src->getSample (ch1, i0) + (src->getSample (ch1, i1) - src->getSample (ch1, i0)) * fr;
+        l += sl * w * g.pl * 1.41f; r += sR * w * g.pr * 1.41f;
+        g.pos += g.inc;
+        if (g.pos >= len) g.pos -= len; else if (g.pos < 0) g.pos += len;
+        if (++g.t >= g.len) g.active = false;
     }
 
-    float reduction = 0.0f;
-    std::array<Voice, kVoices> voices {};
-
-private:
-    void renderVoices (float* L, float* R, int start, int end, const Params& p)
+    void rymd (float& l, float& r, float amount)
     {
-        if (end <= start) return;
+        const float in = (l + r) * 0.5f;
+        std::array<float, 4> o {};
+        for (int k = 0; k < 4; ++k) o[(size_t) k] = fdn[(size_t) k][(size_t) fdnPos[(size_t) k]];
+        const float a = o[0] + o[1], b = o[0] - o[1], c = o[2] + o[3], d = o[2] - o[3];
+        const std::array<float, 4> m { (a + c) * 0.5f, (b + d) * 0.5f, (a - c) * 0.5f, (b - d) * 0.5f };
+        const float fb = 0.78f + 0.18f * amount;
+        for (int k = 0; k < 4; ++k)
         {
-            const float* const lfoPtr[2][2] { { lfoBuf[0][0].data(), lfoBuf[0][1].data() }, { lfoBuf[1][0].data(), lfoBuf[1][1].data() } };
-            for (auto& v : voices)
-                if (v.active()) v.render (L, R, start, end, p, lfoPtr, aftertouch);
+            fdnLp[(size_t) k] += (m[(size_t) k] - fdnLp[(size_t) k]) * 0.4f;
+            fdn[(size_t) k][(size_t) fdnPos[(size_t) k]] = in + fdnLp[(size_t) k] * fb;
+            if (++fdnPos[(size_t) k] >= (int) fdn[(size_t) k].size()) fdnPos[(size_t) k] = 0;
         }
+        const float wet = amount * 0.5f;
+        l += (o[0] + o[2]) * wet; r += (o[1] + o[3]) * wet;
     }
 
-    void setPan (Voice& v, const Params& p)
-    {
-        v.basePan = p.playMode == Poly ? juce::jlimit (-1.0f, 1.0f, v.detune * p.spread * 0.9f) : 0.0f;
-    }
-
-    Voice& pickVoice (int n)
-    {
-        for (auto& v : voices) if (v.active() && v.note == n) return v;      // samma tangent: återanvänd
-        for (auto& v : voices) if (! v.active()) return v;
-        Voice* best = nullptr;                                                // annars: äldsta släppta, sist äldsta
-        for (auto& v : voices) if (! v.held && (best == nullptr || v.age < best->age)) best = &v;
-        if (best == nullptr) for (auto& v : voices) if (best == nullptr || v.age < best->age) best = &v;
-        return *best;
-    }
-
-    void pushHeld (int n) { popHeld (n); if (numHeld < (int) held.size()) held[(size_t) numHeld++] = n; }
-    void popHeld (int n)
-    {
-        for (int i = 0; i < numHeld; ++i)
-            if (held[(size_t) i] == n)
-            {
-                for (int j = i; j < numHeld - 1; ++j) held[(size_t) j] = held[(size_t) j + 1];
-                --numHeld; return;
-            }
-    }
-
-    struct LfoState { float phase = 0.0f, smooth = 0.0f, smoothB = 0.0f, prev = 0.0f, next = 0.0f; juce::uint32 rng = 4711; };
-
-    double sr = 44100.0;
-    std::unique_ptr<juce::dsp::Oversampling<float>> os;
-    std::array<std::array<std::vector<float>, 2>, 2> lfoBuf;
-    std::vector<float> sendBuf;
-    std::array<LfoState, 2> lfo {};
-    float aftertouch = 0.0f;
-    Chorus chorus;
-    ShimmerVerb shimmer;
-    SafetyValve valve;
-    OnePole dc[2];
-    std::array<int, 16> held {};
-    int numHeld = 0;
-    bool sustain = false;
-    float lastPitch = -1.0f;
-    juce::uint32 stamp = 0;
+    double sr = 48000.0, samplesPerBeat = 24000.0;
+    juce::AudioBuffer<float> deg;
+    int degLen = 1, writePos = 0;
+    std::array<Grain, kGrains> grains {};
+    std::shared_ptr<const FileData> file, pendingFile;
+    double filePos = 0.0, cloudWait = 0.0;
+    Rng cloudRng;
+    std::array<int64_t, kForms> lastStep {};
+    std::array<bool, 128> held {};
+    std::array<float, 128> heldVel {};
+    float gate = 0.0f, mixSm = 0.6f, outSm = 1.0f, fbL = 0.0f, fbR = 0.0f;
+    float fbEnv = 0.0f, fbHpL = 0.0f, fbHpR = 0.0f, fbHpA = 0.005f;
+    Svf svf[2];
+    std::array<std::vector<float>, 4> fdn;
+    std::array<int, 4> fdnPos {};
+    std::array<float, 4> fdnLp {};
+    int64_t clock = 0;
 };
-} // namespace masugn
+} // namespace mu

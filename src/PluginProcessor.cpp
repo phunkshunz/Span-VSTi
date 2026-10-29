@@ -1,386 +1,252 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-using namespace masugn;
+using namespace mu;
 
-namespace
-{
-juce::String formatValue (const ParamDef& d, float v)
-{
-    const juce::String unit (d.unit);
-    if (unit == "Hz")  return v < 1000.0f ? juce::String (v, v < 10.0f ? 2 : 0) + " Hz" : juce::String (v / 1000.0f, 1) + " kHz";
-    if (unit == "s")   return v < 1.0f ? juce::String ((int) std::round (v * 1000.0f)) + " ms" : juce::String (v, 2) + " s";
-    if (unit == "dB")  return (v > 0.0f ? "+" : "") + juce::String (v, 1) + " dB";
-    if (unit == "c")   return (v > 0.0f ? "+" : "") + juce::String ((int) std::round (v)) + " c";
-    if (unit == "st")  return d.kind == Kind::Int ? (v > 0.0f ? "+" : "") + juce::String ((int) std::round (v)) + " st" : juce::String (v, 1) + " st";
-    if (d.kind == Kind::Int) return (v > 0.0f ? "+" : "") + juce::String ((int) std::round (v));
-    if (d.min < 0.0f)  return (v > 0.0f ? "+" : "") + juce::String ((int) std::round (v * 100.0f)) + " %";
-    return juce::String ((int) std::round ((v - d.min) / (d.max - d.min) * 100.0f)) + " %";
-}
-
-juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
-{
-    juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    for (const auto& d : paramDefs())
-    {
-        const juce::ParameterID pid { d.id, 1 };
-        const auto name = juce::String::fromUTF8 (d.name);
-        switch (d.kind)
-        {
-            case Kind::Float:
-            {
-                juce::NormalisableRange<float> range (d.min, d.max);
-                if (d.centre > 0.0f) range.setSkewForCentre (d.centre);
-                const ParamDef copy = d;
-                layout.add (std::make_unique<juce::AudioParameterFloat> (pid, name, range, d.def,
-                    juce::AudioParameterFloatAttributes().withStringFromValueFunction ([copy] (float v, int) { return formatValue (copy, v); })));
-                break;
-            }
-            case Kind::Int:
-            {
-                const ParamDef copy = d;
-                layout.add (std::make_unique<juce::AudioParameterInt> (pid, name, (int) d.min, (int) d.max, (int) d.def,
-                    juce::AudioParameterIntAttributes().withStringFromValueFunction ([copy] (int v, int) { return formatValue (copy, (float) v); })));
-                break;
-            }
-            case Kind::Choice:
-            {
-                juce::StringArray items;
-                for (auto* c : d.choices) items.add (juce::String::fromUTF8 (c));
-                layout.add (std::make_unique<juce::AudioParameterChoice> (pid, name, items, (int) d.def));
-                break;
-            }
-            case Kind::Bool:
-                layout.add (std::make_unique<juce::AudioParameterBool> (pid, name, d.def > 0.5f));
-                break;
-        }
-    }
-    return layout;
-}
-
-// Vilka rattar varje tärning slår på
-juce::Array<int> panelParams (int what)
-{
-    juce::Array<int> r;
-    auto range = [&r] (int a, int b) { for (int k = a; k <= b; ++k) r.add (k); };
-    switch (what)
-    {
-        case MasugnProcessor::DiceOsc:    range (O1Type, Binaural); break;
-        case MasugnProcessor::DiceFilter: range (F1Type, Heat); break;
-        case MasugnProcessor::DiceEnv:    range (FA, MR); break;
-        case MasugnProcessor::DiceMod:    range (L1Wave, M4Amt); break;
-        case MasugnProcessor::DiceFx:     range (Drive, Width); break;
-        default:                          range (0, NumParams - 1); break;
-    }
-    return r;
-}
-
-} // namespace
-
-//==============================================================================
 MasugnProcessor::MasugnProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor (BusesProperties()
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "MASUGN", createLayout())
 {
-    for (int k = 0; k < NumParams; ++k)
-        raw[(size_t) k] = apvts.getRawParameterValue (idOf (k));
-    jassert (paramTableComplete());
-    diceRng.setSeedRandomly();
-    soundB = audioB = defaultValues();
-    loadPreset (0);
-    undoStack.clear();
+    midiEvents.reserve (1024);
+}
+
+MasugnProcessor::~MasugnProcessor()
+{
+    alive.reset();
+    loader.removeAllJobs (true, 4000);
 }
 
 bool MasugnProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    const auto out = layouts.getMainOutputChannelSet();
+    if (out != juce::AudioChannelSet::stereo() && out != juce::AudioChannelSet::mono()) return false;
+    const auto in = layouts.getMainInputChannelSet();
+    return in.isDisabled() || in == out;
 }
 
 void MasugnProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    sr = sampleRate;
-    engine.prepare (sampleRate, juce::jmax (16, samplesPerBlock));
-    setLatencySamples (engine.getLatency());
-    keyboardState.reset();
+    engine.prepare (sampleRate, samplesPerBlock);
 }
 
-std::array<float, NumParams> MasugnProcessor::readValues() const
+static float pv (const juce::AudioProcessorValueTreeState& s, const juce::String& id) { return s.getRawParameterValue (id)->load(); }
+
+Patch MasugnProcessor::readPatch() const
 {
-    std::array<float, NumParams> v {};
-    for (int k = 0; k < NumParams; ++k) v[(size_t) k] = raw[(size_t) k]->load();
-    return v;
+    Patch p;
+    p.source = (int) pv (apvts, "kalla");
+    p.frys = pv (apvts, "frys") > 0.5f;
+    p.klav = pv (apvts, "klav") > 0.5f;
+    p.omsmalt = pv (apvts, "omsmalt");
+    p.skanna = pv (apvts, "skanna");
+    p.tathet = pv (apvts, "tathet");
+    p.storlekMs = pv (apvts, "storlek");
+    p.position = pv (apvts, "position");
+    p.jitter = pv (apvts, "jitter");
+    p.tonhojd = pv (apvts, "tonhojd");
+    p.spridning = pv (apvts, "spridning");
+    p.skala = (int) pv (apvts, "skala");
+    p.baklanges = pv (apvts, "baklanges");
+    p.stereo = pv (apvts, "stereo");
+    p.form = (int) pv (apvts, "form");
+    p.moln = pv (apvts, "moln");
+    for (int f = 0; f < kForms; ++f)
+    {
+        auto& fp = p.forms[(size_t) f];
+        fp.on = pv (apvts, fid (f, "on")) > 0.5f;
+        fp.steps = (int) std::lround (pv (apvts, fid (f, "steg")));
+        fp.hits = std::min (fp.steps, (int) std::lround (pv (apvts, fid (f, "slag"))));
+        fp.rot = (int) std::lround (pv (apvts, fid (f, "vrid")));
+        fp.rate = (int) pv (apvts, fid (f, "takt"));
+        fp.back = (int) pv (apvts, fid (f, "bak"));
+        fp.langd = pv (apvts, fid (f, "langd"));
+        fp.ton = pv (apvts, fid (f, "ton"));
+        fp.korn = (int) std::lround (pv (apvts, fid (f, "korn")));
+        fp.bakl = pv (apvts, fid (f, "bakl"));
+        fp.niva = pv (apvts, fid (f, "niva"));
+    }
+    p.ettanBars = ettanBars ((int) pv (apvts, "ettan"));
+    p.dejavu = pv (apvts, "dejavu");
+    p.kaos = pv (apvts, "kaos");
+    p.glod = pv (apvts, "glod");
+    p.filter = pv (apvts, "filter");
+    p.rymd = pv (apvts, "rymd");
+    p.mix = pv (apvts, "mix");
+    p.outGain = juce::Decibels::decibelsToGain (pv (apvts, "ut"));
+    return p;
 }
 
 void MasugnProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
+    if (n == 0) return;
+    const int inCh = getTotalNumInputChannels();
+    for (int c = inCh; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
 
-    double bpm = 120.0;
+    double bpm = 120.0, ppq = freePpq; bool playing = true, host = false;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
+        {
+            host = true;
             if (auto b = pos->getBpm()) bpm = *b;
+            playing = pos->getIsPlaying();
+            if (playing) if (auto q = pos->getPpqPosition()) ppq = *q;
+        }
+    if (! host) playing = true;
+    bpm = juce::jlimit (20.0, 400.0, bpm);
+    playingLive.store (playing);
 
-    // tangentbordet på skärmen spelar också
-    keyboardState.processNextMidiBuffer (midi, 0, n, true);
-    if (panicPending.exchange (false)) engine.panic();
-
-    // SMÄLT: blanda panelens ljud (A) med B
-    const auto a = readValues();
+    midiEvents.clear();
+    for (const auto meta : midi)
     {
-        const juce::SpinLock::ScopedTryLockType lock (bLock);
-        if (lock.isLocked()) audioB = soundB;
+        const auto m = meta.getMessage();
+        if (midiEvents.size() >= midiEvents.capacity()) break;
+        if (m.isNoteOn()) midiEvents.push_back ({ meta.samplePosition, m.getNoteNumber(), m.getFloatVelocity(), true });
+        else if (m.isNoteOff()) midiEvents.push_back ({ meta.samplePosition, m.getNoteNumber(), 0.0f, false });
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+            for (int k = 0; k < 128 && midiEvents.size() < midiEvents.capacity(); ++k) midiEvents.push_back ({ meta.samplePosition, k, 0.0f, false });
     }
-    auto p = toParams (meltValues (a, audioB, a[Smalt]), bpm);
-    p.modWheel = modWheel;
-    p.bend = bend;
 
-    engine.process (buffer, midi, p, [this] (const juce::MidiMessage& m)
+    float* L = buffer.getWritePointer (0);
+    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : L;
+    if (R == L)
     {
-        if (m.isPitchWheel()) bend = ((float) m.getPitchWheelValue() - 8192.0f) / 8192.0f * 2.0f;
-        else if (m.isControllerOfType (1)) modWheel = (float) m.getControllerValue() / 127.0f;
+        float tmp[1024];
+        for (int s = 0; s < n; s += 1024)
+        {
+            const int m = std::min (1024, n - s);
+            std::copy (L + s, L + s + m, tmp);
+            engine.process (readPatch(), bpm, ppq + s * bpm / 60.0 / getSampleRate(), playing, L + s, tmp, m,
+                            s == 0 ? midiEvents.data() : nullptr, s == 0 ? (int) midiEvents.size() : 0);
+            for (int i = 0; i < m; ++i) L[s + i] = 0.5f * (L[s + i] + tmp[i]);
+        }
+    }
+    else engine.process (readPatch(), bpm, ppq, playing, L, R, n, midiEvents.data(), (int) midiEvents.size());
+    midi.clear();
+    freePpq = ppq + n * bpm / 60.0 / getSampleRate();
+}
+
+void MasugnProcessor::loadFile (const juce::File& f)
+{
+    if (! f.existsAsFile()) return;
+    fileLoading.store (true);
+    std::weak_ptr<int> weak = alive;
+    loader.addJob ([this, weak, f]
+    {
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f));
+        if (rd == nullptr) { if (! weak.expired()) fileLoading.store (false); return; }
+        auto d = std::make_shared<FileData>();
+        const int len = (int) std::min<juce::int64> (rd->lengthInSamples, (juce::int64) (rd->sampleRate * 180.0)); // högst 3 minuter
+        d->buf.setSize (2, std::max (1, len));
+        rd->read (&d->buf, 0, len, 0, true, true);
+        if (rd->numChannels == 1) d->buf.copyFrom (1, 0, d->buf, 0, 0, len);
+        d->sampleRate = rd->sampleRate;
+        d->name = f.getFileNameWithoutExtension();
+        d->path = f.getFullPathName();
+        // normalisera försiktigt så att tysta filer också smälter
+        const float mag = d->buf.getMagnitude (0, len);
+        if (mag > 1.0e-4f && mag < 0.5f) d->buf.applyGain (0.5f / mag);
+        // vågform för fönstret
+        const int nb = 512;
+        d->peaks.assign (nb, 0.0f);
+        for (int b = 0; b < nb; ++b)
+        {
+            const int a = (int) ((juce::int64) b * len / nb), e = std::max (a + 1, (int) ((juce::int64) (b + 1) * len / nb));
+            d->peaks[(size_t) b] = std::max (d->buf.getMagnitude (0, a, e - a), d->buf.getMagnitude (1, a, e - a));
+        }
+        if (weak.expired()) return;
+        engine.setFile (d);
+        juce::MessageManager::callAsync ([this, weak, path = d->path]
+        {
+            if (weak.expired()) return;
+            filePath = path;
+            fileLoading.store (false);
+        });
     });
-
-    valveReduction.store (engine.reduction);
-    level.store (buffer.getMagnitude (0, n));
 }
 
-//==============================================================================
-void MasugnProcessor::setValues (const std::array<float, NumParams>& v, const juce::Array<int>& only)
+void MasugnProcessor::clearFile() { engine.setFile (nullptr); filePath.clear(); }
+
+void MasugnProcessor::setParam (const juce::String& id, float realValue)
 {
-    for (int k : only)
-        if (auto* param = apvts.getParameter (idOf (k)))
-        {
-            const auto& d = paramDefs()[(size_t) k];
-            const float val = juce::jlimit (d.min, d.max, v[(size_t) k]);
-            param->setValueNotifyingHost (param->convertTo0to1 (val));
-        }
+    if (auto* p = apvts.getParameter (id))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (realValue));
+        p->endChangeGesture();
+    }
 }
 
-void MasugnProcessor::loadPreset (int index)
+void MasugnProcessor::applyPreset (int index)
 {
-    const auto& list = factoryPresets();
-    if (! juce::isPositiveAndBelow (index, (int) list.size())) return;
-    pushUndo();
-    juce::Array<int> all;
-    for (int k = 0; k < NumParams; ++k) all.add (k);
-    setValues (presetValues (index), all);
-    setB (presetValuesB (index));
+    const auto& all = presets();
+    if (index < 0 || index >= (int) all.size()) return;
+    const auto& pr = all[(size_t) index];
+    // först allt tillbaka till grundläget, sedan receptets värden
+    for (auto* prm : getParameters())
+        if (auto* a = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            if (a->paramID != "ut" && a->paramID != "kalla")
+            { a->beginChangeGesture(); a->setValueNotifyingHost (a->getDefaultValue()); a->endChangeGesture(); }
+    for (const auto& [id, v] : pr.values) setParam (id, v);
     currentPreset.store (index);
-    apvts.state.setProperty ("group", list[(size_t) index].group, nullptr);
-    panicPending.store (true);   // tystas i ljudtråden, inte här
 }
 
-juce::String MasugnProcessor::currentGroup() const
+void MasugnProcessor::randomiseAll()
 {
-    const int i = currentPreset.load();
-    const auto& list = factoryPresets();
-    if (juce::isPositiveAndBelow (i, (int) list.size())) return list[(size_t) i].group;
-    return apvts.state.getProperty ("group", "BAS").toString();
-}
-
-void MasugnProcessor::dice (int what)
-{
-    const auto& list = factoryPresets();
-    const auto group = currentGroup();
-    juce::Array<int> pool;
-    for (int i = 0; i < (int) list.size(); ++i) if (list[(size_t) i].group == group) pool.add (i);
-    if (pool.size() < 2) return;
-
-    pushUndo();
-    const int a = pool[diceRng.nextInt (pool.size())];
-    int b = a;
-    while (b == a) b = pool[diceRng.nextInt (pool.size())];
-    const auto va = presetValues (a), vb = presetValues (b);
-    auto now = readValues();
-    auto out = now;
-    const float t = 0.2f + 0.6f * diceRng.nextFloat();
-
-    for (int k : panelParams (what))
+    auto& r = juce::Random::getSystemRandom();
+    setParam ("tathet", 2.0f + 40.0f * r.nextFloat() * r.nextFloat());
+    setParam ("storlek", 20.0f + 600.0f * r.nextFloat() * r.nextFloat());
+    setParam ("position", r.nextFloat() * 0.6f);
+    setParam ("jitter", r.nextFloat() * 0.7f);
+    setParam ("tonhojd", r.nextFloat() < 0.6f ? 0.0f : (float) (r.nextInt (5) - 2) * 12.0f);
+    setParam ("spridning", r.nextFloat() < 0.5f ? 0.0f : (float) r.nextInt (13));
+    setParam ("skala", (float) r.nextInt (5));
+    setParam ("baklanges", r.nextFloat() * 0.5f);
+    setParam ("form", (float) r.nextInt (4));
+    setParam ("omsmalt", r.nextFloat() < 0.6f ? 0.0f : r.nextFloat() * 0.6f);
+    for (int f = 0; f < kForms; ++f)
     {
-        const auto& d = paramDefs()[(size_t) k];
-        if (k == Vol || k == Smalt) continue;
-        if (d.kind != Kind::Float)
-        {
-            out[(size_t) k] = diceRng.nextBool() ? va[(size_t) k] : vb[(size_t) k];
-            continue;
-        }
-        float x;
-        if (isLogParam (k))
-        {
-            const float la = std::log (juce::jmax (1.0e-4f, va[(size_t) k])), lb = std::log (juce::jmax (1.0e-4f, vb[(size_t) k]));
-            x = std::exp (la + (lb - la) * t + 0.25f * (diceRng.nextFloat() * 2.0f - 1.0f));
-            if (k == Glide && va[(size_t) k] < 0.001f && vb[(size_t) k] < 0.001f) x = 0.0f;
-        }
-        else
-        {
-            x = va[(size_t) k] + (vb[(size_t) k] - va[(size_t) k]) * t;
-            const bool wasZero = std::abs (va[(size_t) k]) < 1.0e-4f && std::abs (vb[(size_t) k]) < 1.0e-4f;
-            if (! wasZero && k != O1Fine && k != O2Fine && k != O3Fine) x += (d.max - d.min) * 0.07f * (diceRng.nextFloat() * 2.0f - 1.0f);
-        }
-        out[(size_t) k] = juce::jlimit (d.min, d.max, x);
+        static const int good[] = { 16, 16, 12, 8, 7, 5, 9, 11, 13, 6 };
+        const int st = good[r.nextInt (10)];
+        setParam (fid (f, "on"), f == 0 || r.nextFloat() < 0.5f ? 1.0f : 0.0f);
+        setParam (fid (f, "steg"), (float) st);
+        setParam (fid (f, "slag"), (float) (1 + r.nextInt (std::max (1, st / 2))));
+        setParam (fid (f, "vrid"), (float) r.nextInt (st));
+        setParam (fid (f, "takt"), (float) (1 + r.nextInt (4)));
+        setParam (fid (f, "bak"), (float) r.nextInt (7));
+        setParam (fid (f, "langd"), 0.3f + 0.7f * r.nextFloat());
+        setParam (fid (f, "ton"), r.nextFloat() < 0.7f ? 0.0f : (float) (r.nextInt (3) - 1) * 12.0f);
+        setParam (fid (f, "korn"), (float) (r.nextFloat() < 0.6f ? 1 : 2 + r.nextInt (3)));
+        setParam (fid (f, "bakl"), r.nextFloat() < 0.6f ? 0.0f : r.nextFloat());
     }
-
-    // säkerhetsgränser: det ska gå att lyssna på
-    out[Heat]   = juce::jmin (out[Heat], 0.7f);
-    out[Reso1]  = juce::jmin (out[Reso1], 0.85f);
-    out[Reso2]  = juce::jmin (out[Reso2], 0.85f);
-    out[Shimmer] = juce::jmin (out[Shimmer], 0.8f);
-    out[RumMix] = juce::jmin (out[RumMix], 0.55f);
-    out[Drive]  = juce::jmin (out[Drive], 0.6f);
-    for (int m = 0; m < kModSlots; ++m)
-        if ((int) std::round (out[modP (m, M1Dst)]) == DstPitch && group != juce::String::fromUTF8 ("DJUP"))
-            out[modP (m, M1Amt)] = juce::jlimit (-0.05f, 0.05f, out[modP (m, M1Amt)]);   // ingen tjutande siren
-    if (what == DiceAll)
-    {
-        out[Vol] = va[Vol] + (vb[Vol] - va[Vol]) * t;   // volymen följer med de två ljuden
-        out[Mode] = va[Mode];                           // samma spelsätt som gruppen
-    }
-
-    juce::Array<int> all;
-    for (int k = 0; k < NumParams; ++k) all.add (k);
-    setValues (out, all);
-    if (what == DiceAll)
-    {
-        // B blandas likadant, ur de två ljudens B
-        const auto ba = presetValuesB (a), bb = presetValuesB (b);
-        auto nb = out;
-        for (int k = 0; k < NumParams; ++k)
-        {
-            const auto& d = paramDefs()[(size_t) k];
-            if (k == Vol || k == Smalt) continue;
-            if (d.kind != Kind::Float) nb[(size_t) k] = t < 0.5f ? ba[(size_t) k] : bb[(size_t) k];
-            else if (isLogParam (k) && ba[(size_t) k] > 0.0f && bb[(size_t) k] > 0.0f)
-                nb[(size_t) k] = std::exp (std::log (ba[(size_t) k]) + (std::log (bb[(size_t) k]) - std::log (ba[(size_t) k])) * t);
-            else nb[(size_t) k] = ba[(size_t) k] + (bb[(size_t) k] - ba[(size_t) k]) * t;
-        }
-        setB (nb);
-    }
+    setParam ("kaos", r.nextFloat() * 0.4f);
+    setParam ("glod", r.nextFloat() * 0.5f);
+    setParam ("rymd", r.nextFloat() * 0.5f);
     currentPreset.store (-1);
-    apvts.state.setProperty ("group", group, nullptr);
-    diceCount.fetch_add (1);
 }
 
-void MasugnProcessor::pushUndo()
-{
-    juce::MemoryBlock mb;
-    getStateInformation (mb);
-    undoStack.push_back (std::move (mb));
-    while (undoStack.size() > 30) undoStack.pop_front();
-}
-
-bool MasugnProcessor::undo()
-{
-    if (undoStack.empty()) return false;
-    auto mb = std::move (undoStack.back());
-    undoStack.pop_back();
-    setStateInformation (mb.getData(), (int) mb.getSize());
-    diceCount.fetch_add (1);
-    return true;
-}
-
-//==============================================================================
-std::array<float, NumParams> MasugnProcessor::getB() const
-{
-    const juce::SpinLock::ScopedLockType lock (bLock);
-    return soundB;
-}
-
-void MasugnProcessor::setB (const std::array<float, NumParams>& v)
-{
-    {
-        const juce::SpinLock::ScopedLockType lock (bLock);
-        soundB = v;
-    }
-    bChanged.fetch_add (1);
-}
-
-void MasugnProcessor::copyAtoB()
-{
-    pushUndo();
-    setB (readValues());
-}
-
-void MasugnProcessor::swapAB()
-{
-    pushUndo();
-    const auto a = readValues();
-    auto b = getB();
-    b[Vol] = a[Vol];        // volym och SMÄLT stannar på panelen
-    b[Smalt] = a[Smalt];
-    juce::Array<int> all;
-    for (int k = 0; k < NumParams; ++k) all.add (k);
-    setValues (b, all);
-    setB (a);
-    currentPreset.store (-1);
-    diceCount.fetch_add (1);
-}
-
-void MasugnProcessor::diceB()
-{
-    // nytt B: A, men med tabellposition, filter, mutation, binaural och effekter knuffade åt något håll
-    pushUndo();
-    const auto a = readValues();
-    auto b = a;
-    auto nudge = [&] (int k, float amount)
-    {
-        const auto& d = paramDefs()[(size_t) k];
-        const float span = d.max - d.min;
-        b[(size_t) k] = juce::jlimit (d.min, d.max, a[(size_t) k] + span * amount * (diceRng.nextFloat() * 2.0f - 1.0f));
-    };
-    for (int o = 0; o < 3; ++o)
-    {
-        nudge (oscP (o, O1Pos), 0.6f);
-        nudge (oscP (o, O1Form), 0.3f);
-        nudge (oscP (o, O1MAmt), 0.5f);
-    }
-    for (int k : { Binaural, Reso1, Reso2, FEnv, Heat, Chorus, Shimmer, RumMix, Width }) nudge (k, 0.35f);
-    for (int k : { Cut1, Cut2 })
-        b[(size_t) k] = juce::jlimit (60.0f, 16000.0f, a[(size_t) k] * std::exp2 ((diceRng.nextFloat() * 2.0f - 1.0f) * 2.0f));
-    b[Reso1] = juce::jmin (b[Reso1], 0.85f);
-    b[Reso2] = juce::jmin (b[Reso2], 0.85f);
-    b[Heat] = juce::jmin (b[Heat], 0.7f);
-    b[RumMix] = juce::jmin (b[RumMix], 0.55f);
-    setB (b);
-}
-
-void MasugnProcessor::storeB (juce::ValueTree& state) const
-{
-    juce::ValueTree t ("SOUND_B");
-    const auto b = getB();
-    for (int k = 0; k < NumParams; ++k) t.setProperty (juce::Identifier (idOf (k)), b[(size_t) k], nullptr);
-    state.removeChild (state.getChildWithName ("SOUND_B"), nullptr);
-    state.appendChild (t, nullptr);
-}
-
-void MasugnProcessor::restoreB (const juce::ValueTree& state)
-{
-    const auto t = state.getChildWithName ("SOUND_B");
-    auto b = readValues();      // saknas något i B används panelens värde
-    if (t.isValid())
-        for (int k = 0; k < NumParams; ++k)
-            if (t.hasProperty (juce::Identifier (idOf (k)))) b[(size_t) k] = (float) t.getProperty (juce::Identifier (idOf (k)));
-    setB (b);
-}
-
-//==============================================================================
-void MasugnProcessor::getStateInformation (juce::MemoryBlock& destData)
+void MasugnProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty ("preset", currentPreset.load(), nullptr);
-    storeB (state);
-    if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
+    state.setProperty ("fil", filePath, nullptr);
+    if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
-void MasugnProcessor::setStateInformation (const void* data, int sizeInBytes)
+void MasugnProcessor::setStateInformation (const void* data, int size)
 {
-    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
-            auto state = juce::ValueTree::fromXml (*xml);
-            currentPreset.store ((int) state.getProperty ("preset", -1));
-            apvts.replaceState (state);
-            restoreB (state);
+            auto t = juce::ValueTree::fromXml (*xml);
+            currentPreset.store ((int) t.getProperty ("preset", -1));
+            const juce::String path = t.getProperty ("fil", "").toString();
+            apvts.replaceState (t);
+            if (path.isNotEmpty() && juce::File (path).existsAsFile()) loadFile (juce::File (path));
         }
 }
 

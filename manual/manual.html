@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MASUGN – User Manual</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=block">
+<link rel="stylesheet" href="manual.css">
+<style>@page { @bottom-left { content: "MASUGN · USER MANUAL"; } }</style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="stripe"></div>
+  <div class="kicker">MASKINHALLEN · USER MANUAL · VERSION 3.0</div>
+  <h1>MASUGN</h1>
+  <div class="what">GRANULAR FURNACE · MELT · CAST · FREEZE</div>
+  <p class="tag">Everything that goes in is melted down into the crucible. Out of it, new sound is cast in grains: a floating cloud, and three euclidean casting moulds that pour bursts in time. Skewed, but it always lands on the one.</p>
+  <div class="foot">
+    <div>VST3 · AU · STANDALONE<br>MACOS + WINDOWS</div>
+    <b>MASKIN<span>HALLEN</span></b>
+  </div>
+</section>
+
+<h2 class="page">Contents</h2>
+<ol class="toc">
+  <li><span>01</span>Welcome</li>
+  <li><span>02</span>Install</li>
+  <li><span>03</span>Your first minute</li>
+  <li><span>04</span>The source and the crucible</li>
+  <li><span>05</span>SMÄLTA: the cloud</li>
+  <li><span>06</span>GJUTFORMAR: bursts in time</li>
+  <li><span>07</span>ÄSSJAN: the forge</li>
+  <li><span>08</span>KLAVIATUR and MIDI</li>
+  <li><span>09</span>Presets</li>
+  <li><span>10</span>Troubleshooting</li>
+</ol>
+
+<h2><span class="n">01</span>Welcome</h2>
+<p class="lead">MASUGN (Swedish for blast furnace) is a granular effect and instrument. It melts sound down and casts it again.</p>
+<ul>
+  <li><strong>The crucible</strong> (DEGELN) holds the last eight seconds of sound: your input, a file, or both.</li>
+  <li><strong>The cloud</strong> (SMÄLTA) plays grains from the crucible: from tiny 8 ms sparks to 1.5 second smears, with pitch, spread, scales and reverse.</li>
+  <li><strong>Three casting moulds</strong> (GJUTFORMAR) are euclidean rhythms. On every hit a burst is cast from the crucible, like a beat-repeat that grabs from now, a sixteenth ago or a whole bar ago.</li>
+  <li><strong>ETTAN</strong> brings every mould back to step one, so odd lengths like 7 against 5 always land.</li>
+  <li><strong>Remelt</strong> (OMSMÄLTNING) feeds the grains back into the crucible. It is level-controlled and cannot run away.</li>
+  <li><strong>KLAVIATUR</strong> turns it into an instrument: the cloud only plays while you hold keys, at their pitch.</li>
+  <li>Four MIDI gestures: freeze, melt, solidify and backwards. 30 presets in six groups.</li>
+</ul>
+
+<div class="box">
+  <b class="h">About the Swedish labels</b>
+  <p>MASUGN was built in Stockholm, so the controls have Swedish names. The words you will see:</p>
+  <table>
+    <thead><tr><th>On screen</th><th>English</th><th>On screen</th><th>English</th></tr></thead>
+    <tbody>
+      <tr><td><span class="k">Ingång / Fil / Båda</span></td><td>Input / File / Both</td><td><span class="k">Ladda fil</span></td><td>Load file</td></tr>
+      <tr><td><span class="k">Frys</span></td><td>Freeze</td><td><span class="k">Klaviatur</span></td><td>Keyboard</td></tr>
+      <tr><td><span class="k">Smälta</span></td><td>Melt (the cloud)</td><td><span class="k">Gjutformar</span></td><td>Casting moulds</td></tr>
+      <tr><td><span class="k">Täthet</span></td><td>Density</td><td><span class="k">Storlek</span></td><td>Size</td></tr>
+      <tr><td><span class="k">Moln</span></td><td>Cloud (level)</td><td><span class="k">Tonhöjd</span></td><td>Pitch</td></tr>
+      <tr><td><span class="k">Spridning / Skala</span></td><td>Spread / Scale</td><td><span class="k">Baklänges</span></td><td>Reverse</td></tr>
+      <tr><td><span class="k">Steg / Slag / Vrid</span></td><td>Steps / Hits / Rotate</td><td><span class="k">Takt / Bakåt</span></td><td>Rate / How far back</td></tr>
+      <tr><td><span class="k">Längd / Ton / Korn</span></td><td>Length / Pitch / Grains</td><td><span class="k">Nivå</span></td><td>Level</td></tr>
+      <tr><td><span class="k">Ässjan</span></td><td>The forge</td><td><span class="k">Glöd</span></td><td>Glow (saturation)</td></tr>
+      <tr><td><span class="k">Rymd</span></td><td>Space (reverb)</td><td><span class="k">Omsmältning</span></td><td>Remelt (feedback)</td></tr>
+      <tr><td><span class="k">Skanna</span></td><td>Scan</td><td><span class="k">Ettan</span></td><td>The one (downbeat)</td></tr>
+      <tr><td><span class="k">Allt</span></td><td>Everything (randomise)</td><td><span class="k">Ut</span></td><td>Output</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2><span class="n">02</span>Install</h2>
+<h3>Mac</h3>
+<ol class="steps">
+  <li>Download <strong>MASUGN-macOS.zip</strong> and double-click it. You get a folder called MASUGN.</li>
+  <li>Open Terminal and run <span class="k">bash ~/Downloads/MASUGN/installera.command</span>.</li>
+  <li><strong>Quit your DAW completely and start it again.</strong> A rescan is not enough when you update.</li>
+  <li>MASUGN is an audio effect that also accepts MIDI. Put it on any track.</li>
+</ol>
+<h3>Windows</h3>
+<ol class="steps">
+  <li>Download <strong>MASUGN-Windows.zip</strong>, right-click it and choose <strong>Extract all</strong>.</li>
+  <li>Double-click <span class="k">installera.bat</span> in the folder and answer Yes. VST3 plug-ins live in a system folder.</li>
+  <li>Restart your DAW and look for MASUGN among the effects.</li>
+</ol>
+<div class="box">
+  <b class="h">This MASUGN replaces the old one</b>
+  <p>Version 3 is a new machine. The old MASUGN synth is replaced when you install, and old projects that used it will not find it. Bounce old sounds to audio first if you want to keep them.</p>
+</div>
+
+<h2><span class="n">03</span>Your first minute</h2>
+<ol class="steps">
+  <li>Put MASUGN on a drum track and press play.</li>
+  <li>Open the preset menu at the top left and choose <strong>GJUT › Beat-repeat 1/8</strong>.</li>
+  <li>Turn <span class="k">MIX</span>. Left is only the original, right is only the furnace.</li>
+  <li>Click <span class="k">FRYS</span>. The crucible stops, and the cloud keeps playing what was in it.</li>
+  <li>Click <span class="k">ALLT</span> for a completely new random setting. Your output level and source are kept.</li>
+</ol>
+<p>The big furnace in the middle shows it all: the crucible (or the file) as a glowing ring, the grains as embers, and the moulds as rings that light up on their hits.</p>
+
+<h2><span class="n">04</span>The source and the crucible</h2>
+<table>
+  <thead><tr><th>Source</th><th>What is melted</th></tr></thead>
+  <tbody>
+    <tr><td><span class="k">INGÅNG</span></td><td>the audio coming into the effect</td></tr>
+    <tr><td><span class="k">FIL</span></td><td>a sound file. Works on an empty track. The read head stands at <span class="k">POSITION</span> and walks with <span class="k">SKANNA</span></td></tr>
+    <tr><td><span class="k">BÅDA</span></td><td>the file plays into the crucible together with the input</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>LADDA FIL</strong> (load file), or drag a file anywhere onto the window. WAV, AIFF, FLAC and more (MP3 on Mac too), up to three minutes. Quiet files are brought up to a good level.</li>
+  <li>The file path is saved with your project and loaded again when you open it. If you move the file, load it again.</li>
+  <li><strong>FRYS</strong> stops writing to the crucible. Everything you hear from then on is made from those eight frozen seconds.</li>
+</ul>
+
+<h2><span class="n">05</span>SMÄLTA: the cloud</h2>
+<table>
+  <thead><tr><th>Control</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><span class="k">TÄTHET</span></td><td>grains per second, 0 to 80</td></tr>
+    <tr><td><span class="k">STORLEK</span></td><td>length of each grain, 8 ms to 1.5 s</td></tr>
+    <tr><td><span class="k">POSITION</span></td><td>how far back in the crucible grains are taken from. With FIL: where in the file</td></tr>
+    <tr><td><span class="k">JITTER</span></td><td>randomises where each grain is taken from</td></tr>
+    <tr><td><span class="k">MOLN</span></td><td>level of the cloud. At zero only the moulds play</td></tr>
+    <tr><td><span class="k">TONHÖJD</span></td><td>pitch of the whole cloud, ±24 semitones</td></tr>
+    <tr><td><span class="k">SPRIDNING</span></td><td>random pitch per grain. <span class="k">SKALA</span> locks it: FRI (free), OKTAVER, KVINTER, MOLL (minor) or MOLL PENTA</td></tr>
+    <tr><td><span class="k">BAKLÄNGES</span></td><td>how many grains play backwards</td></tr>
+    <tr><td><span class="k">STEREO</span></td><td>how wide the grains are spread</td></tr>
+  </tbody>
+</table>
+<p><strong>FORM</strong> is the shape of each grain: MJUK (soft, clouds), HÅRD (hard, clear pieces), SLAG (hit: fast attack, long tail) and BAKÅT (backwards: slow attack, sudden end). More grains on top of each other are each made quieter, so the cloud keeps its level when you turn density and size up.</p>
+
+<h2><span class="n">06</span>GJUTFORMAR: bursts in time</h2>
+<p class="lead">Three moulds, each a euclidean rhythm locked to your DAW's tempo. On every hit, a burst is cast from the crucible.</p>
+<ul>
+  <li><strong>FORM 1–3</strong> selects which mould you edit. <strong>PÅ</strong> (on) turns it on or off.</li>
+  <li><strong>STEG, SLAG, VRID:</strong> steps, hits and rotation. 16 steps and 4 hits are four even hits; 7 steps and 3 hits is a limp.</li>
+  <li><strong>TAKT:</strong> 1/4, 1/8, 1/16, 1/16T or 1/32.</li>
+  <li><strong>BAKÅT:</strong> where in the crucible the burst comes from: NU (now), 1/16, 1/8, 1/4 or 1/2 ago, one bar ago, or <em>slump</em> (random per hit).</li>
+  <li><strong>LÄNGD</strong> (length of the burst in steps), <strong>TON</strong> (pitch, ±24), <strong>KORN</strong> (1–8 quick repeats of the same piece, a roll), <strong>BAKLÄNGES</strong> (chance to play backwards) and <strong>NIVÅ</strong> (level).</li>
+  <li><strong>ETTAN</strong>: every 1, 2, 4 or 8 bars all moulds restart on step one, however long or skewed they are.</li>
+</ul>
+<div class="box">
+  <b class="h">Skewed, but it always lands</b>
+  <p>Give the moulds different lengths, for example 16, 7 and 5. They drift against each other like polyrhythms, but with ETTAN on every 4 bars, they all hit step one together at the start of every phrase.</p>
+</div>
+<p>The moulds play when the DAW is playing. In the standalone app they run on their own at 120 BPM.</p>
+
+<h2><span class="n">07</span>ÄSSJAN: the forge</h2>
+<table>
+  <thead><tr><th>Control</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><span class="k">GLÖD</span></td><td>warm saturation</td></tr>
+    <tr><td><span class="k">FILTER</span></td><td>left darker, right thinner, middle off</td></tr>
+    <tr><td><span class="k">RYMD</span></td><td>a dense reverb</td></tr>
+    <tr><td><span class="k">OMSMÄLTNING</span></td><td>remelt: grains go back into the crucible and are melted again. Low is a soft echo of the cloud, high is an endless, slowly changing drone. It has its own level control and cannot run away</td></tr>
+    <tr><td><span class="k">SKANNA</span></td><td>with FIL: the read head walks through the file, forwards or backwards, up to normal speed. Centre is still</td></tr>
+    <tr><td><span class="k">DÉJÀ VU</span></td><td>locks the randomness of the moulds into a loop as long as the ETTAN period. High means the same variation comes back every time; low means it changes</td></tr>
+    <tr><td><span class="k">KAOS</span></td><td>hits drop out, bursts jump to other places. The one stays</td></tr>
+  </tbody>
+</table>
+<p><strong>MIX</strong> blends the original and the furnace. <strong>UT</strong> is the output level, from −24 to +12 dB. A safety limiter keeps the output from clipping.</p>
+
+<h2><span class="n">08</span>KLAVIATUR and MIDI</h2>
+<p>Turn on <strong>KLAVIATUR</strong> and the cloud only plays while you hold keys, at their pitch. Hold a chord and every grain picks one of the held notes. C3 (MIDI note 60) is the original pitch. How hard you hit sets the level.</p>
+<p>In Bitwig, put MASUGN on an instrument track with a file loaded, or route notes to it on an audio track. In other DAWs, use the DAW's way of sending MIDI to an effect.</p>
+<p>Four gestures work all the time, with or without KLAVIATUR:</p>
+<table>
+  <thead><tr><th>Key</th><th>Gesture</th></tr></thead>
+  <tbody>
+    <tr><td><span class="k">C0</span> (24)</td><td>FRYS: freeze as long as you hold</td></tr>
+    <tr><td><span class="k">C#0</span> (25)</td><td>SMÄLT: the cloud gets three times denser</td></tr>
+    <tr><td><span class="k">D0</span> (26)</td><td>STELNA: solidify. No new grains, only the tail rings out</td></tr>
+    <tr><td><span class="k">D#0</span> (27)</td><td>BAKÅT: every new grain plays backwards</td></tr>
+  </tbody>
+</table>
+<p>Keys from C1 (36) and up are the keyboard. Every parameter can be automated.</p>
+
+<h2><span class="n">09</span>Presets</h2>
+<table>
+  <thead><tr><th>Group</th><th>Character</th><th>Presets</th></tr></thead>
+  <tbody>
+    <tr><td><span class="k">SMÄLT</span></td><td>clouds and pads</td><td>Smältugnen, Varm dimma, Oktavmoln, Kvinter i ugnen, Mollregn, Sakta lava</td></tr>
+    <tr><td><span class="k">GJUT</span></td><td>beat-repeat in time</td><td>Beat-repeat 1/8, Stammande rullar, Takten innan, Fem mot sju, Triolsmide, Baklänges gjutning</td></tr>
+    <tr><td><span class="k">STELNA</span></td><td>frozen moments, endless tones</td><td>Fryst ögonblick, Is i degeln, Omsmältningen, Evig klang, Svävande dub</td></tr>
+    <tr><td><span class="k">SLAGG</span></td><td>dirty and broken</td><td>Slaggskrot, Gnistregn, Trasig kassett, Kaos landar, Krossverket</td></tr>
+    <tr><td><span class="k">KLAVIATUR</span></td><td>play with the keys</td><td>Spelbar matta, Kornklocka, Oktavkör, Gjuten arpeggio</td></tr>
+    <tr><td><span class="k">LÅT</span></td><td>a whole song as a file</td><td>Skanna låten, Remix i takt, Låten baklänges, Stillastående låt</td></tr>
+  </tbody>
+</table>
+<p>Choosing a preset keeps your source and your output level, so a loaded file stays loaded.</p>
+
+<h2><span class="n">10</span>Troubleshooting</h2>
+<ul>
+  <li><strong>No sound with KLAVIATUR on:</strong> it only plays while keys are held. Check that notes reach the plug-in.</li>
+  <li><strong>No sound with FIL:</strong> load a file first. The info line at the bottom shows the file and its length.</li>
+  <li><strong>The moulds do not play:</strong> they need the transport running. Check that at least one has <span class="k">PÅ</span> lit and <span class="k">NIVÅ</span> up.</li>
+  <li><strong>The DAW shows the old version:</strong> quit the DAW completely and start it again.</li>
+  <li><strong>Mac says the plug-in is damaged:</strong> run the install script again; it clears the download flag.</li>
+</ul>
+
+</body>
+</html>

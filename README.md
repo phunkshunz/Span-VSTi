@@ -1,16 +1,20 @@
 # MASUGN
 
-Bred, glödande poly-synth som VST3 och AU för macOS, och VST3 för Windows. Phunkshunz AUDIO, serien **MASKINHALLEN**. Syskon till BETONG, ARMERING, FUKT, KOLV, SMUTS, VALV och SMIDET.
+Granulär smältugn som VST3 och AU för macOS, och VST3 för Windows. Phunkshunz AUDIO, serien **MASKINHALLEN**. Syskon till BETONG, ARMERING, FUKT, KOLV, SMUTS, VALV, SMIDET och FRÄS.
 
-VALV är basmaskinen. MASUGN är ugnen: supervågor, rave-stabs, hoovers, mattor som andas, granulära moln och klockor. Allt är byggt från grunden: egna vågtabeller, egen motor.
+MASUGN smälter ner ljud och gjuter om det. Allt som går in, eller en fil du drar in, hamnar i **DEGELN**: åtta sekunder smält ljud. Ur degeln gjuts nytt ljud i små korn: ett moln som svävar, och tre **GJUTFORMAR** som gjuter skurar i takt. Skevt, men det landar alltid på ettan.
 
-Klicka på loggan uppe till vänster för att läsa om båtvarvet Docklands.
+Den är både **effekt** och **instrument**. Lägg den på en trumbuss, en synth eller en hel låt. Eller ladda en fil och spela den med klaviaturen.
+
+Klicka på loggan uppe till vänster för att läsa om Docklands.
 
 ## Ladda ner
 
-Mac: https://github.com/phunkshunz/Masugn-VSTi/releases/latest/download/MASUGN-macOS.zip
+Mac: https://github.com/phunkshunz/masugn-vsti/releases/latest/download/MASUGN-macOS.zip
 
-Windows: https://github.com/phunkshunz/Masugn-VSTi/releases/latest/download/MASUGN-Windows.zip
+Windows: https://github.com/phunkshunz/masugn-vsti/releases/latest/download/MASUGN-Windows.zip
+
+Manualen (engelska, PDF) ligger i zip-filen.
 
 Ladda inte ner via den gröna knappen **Code**. Den ger bara källkoden, inte pluginet.
 
@@ -22,99 +26,91 @@ Dubbelklicka på zip-filen i Hämtade filer. Öppna sedan Terminal och kör:
 bash ~/Downloads/MASUGN/installera.command
 ```
 
-Starta om Bitwig, eller tryck **Rescan** under Settings › Locations › Plug-ins. Sök på MASUGN.
+**Stäng Bitwig helt och starta igen.** Sök på MASUGN bland effekterna.
 
 ## Installera på Windows
 
 Högerklicka på zip-filen och välj **Extrahera alla**. Dubbelklicka sedan på **installera.bat** i mappen och svara Ja.
 
-## Det som gör MASUGN speciell
+## Obs: nya MASUGN ersätter den gamla
 
-- **SMÄLT:** den stora ratten i mitten. Den glider från ljudet på panelen (A) till ljud B. Alla 48 ljud har ett eget B. Perfekt att automatisera i Bitwig.
-- **BINAURAL:** varje ton har två halvor, en för vänster och en för höger öra, som svävar isär. Ljudet blir stort och levande direkt.
-- **MUTATOR:** varje oscillator kan förvränga vågen med FM, Synk, Veck, Super eller Fasdiff.
-- **HETTA:** ljudet matas tillbaka in i filtret. Tjockt, varmt och smutsigt.
-- **SHIMMER:** rumsklang som växer en oktav uppåt, som glöd ur en ugn.
+Den gamla MASUGN (synthen) försvinner när du installerar. Gamla projekt med den gamla MASUGN hittar inte sitt plugin. Spara gamla ljud som ljudfiler först om du vill behålla dem.
 
-## Så funkar den
+## Kom igång på en minut
 
-**Spela:** med MIDI från Bitwig eller ett keyboard, eller klicka på tangenterna längst ned. C3 = mitten-C, som i Bitwig.
+1. Lägg MASUGN som effekt på ett trumspår. Tryck play.
+2. Välj ett ljud i menyn uppe till vänster. Börja med **GJUT › Beat-repeat 1/8**.
+3. Vrid **MIX**. Vänster är bara originalet, höger är bara ugnen.
+4. Klicka **FRYS**. Degeln stannar och molnet spelar det som fanns där.
+5. Klicka **ALLT** för ett helt nytt slumpat läge.
 
-Vila musen på en ratt eller väljare så visas en förklaring.
+## Källan: vad som smälts
 
-**GJUTFORMAR** (till vänster): 48 ljud i sex grupper. Klicka på en grupp, klicka på ett ljud. Du kan också bläddra med ◀ ▶ uppe i mitten. Ljuden syns också i Bitwigs preset-lista. Alla är volymjusterade så att de låter ungefär lika starkt.
+- **INGÅNG:** det som går in i effekten.
+- **FIL:** en ljudfil. Klicka **LADDA FIL** eller dra in en fil var som helst i fönstret. Funkar på ett tomt spår.
+- **BÅDA:** filen spelar in i degeln tillsammans med ingången.
 
-| Grupp | Stil |
+## SMÄLTA: molnet
+
+| Ratt | Vad den gör |
 |---|---|
-| RAVE | supervågor, stabs och hoovers |
-| YTA | breda mattor som andas |
-| MOLN | granulära moln och partiklar |
-| KLANG | klockor, plock och glas |
-| DRÖN | långa, glödande drönare |
-| LEAD | leads som skär och sjunger |
+| TÄTHET | hur många korn per sekund |
+| STORLEK | hur långt varje korn är, 8 ms till 1,5 s |
+| POSITION | hur långt bak i degeln kornen hämtas (med FIL: var i filen) |
+| JITTER | slumpar var varje korn hämtas |
+| MOLN | molnets nivå |
+| TONHÖJD | hela molnet upp eller ner, ±24 halvtoner |
+| SPRIDNING | slumpar tonhöjden per korn. **SKALA** låser den till oktaver, kvinter, moll eller moll penta |
+| BAKLÄNGES | hur många korn som spelas baklänges |
+| STEREO | hur brett kornen sprids |
 
-**Uppe till höger:** SPELSÄTT (Poly, Mono, Bunden), NIVÅ-mätaren (blir röd när säkerhetsventilen tar i), GLID och VOLYM.
+**FORM** är kornens kurva: MJUK (moln), HÅRD (tydliga bitar), SLAG (snabb attack) och BAKÅT (sugande).
 
-### SMÄLT
-- **Ratten:** 0 % = ljud A (det du ser på panelen). 100 % = ljud B.
-- **A → B:** kopierar panelens ljud till B. Skruva sedan på panelen och smält mellan det gamla och det nya.
-- **BYT A/B:** B hamnar på panelen så att du kan skruva på det.
-- **SLUMPA B:** gör ett nytt B nära ljudet på panelen.
+## GJUTFORMAR: skurar i takt
 
-### TÄRNINGAR
-- **Stora tärningen** uppe i mitten: blandar två ljud ur samma grupp till ett nytt (B blandas också).
-- **Vid varje panelrubrik** (OSC, FILTER, KUVERT, MOD och EFFEKT): slumpar bara den panelen.
-- Tärningarna har gränser: resonans, hetta och rum kan aldrig gå så långt att det skriker eller skenar.
-- **ÅNGRA:** backar senaste slaget, bytet eller ljudet, upp till 30 steg.
+Tre formar, var och en en euklidisk rytm. På varje slag gjuts en skur ur degeln, som beat-repeat.
 
-### OSC
-Tre oscillatorer. Byt mellan dem med flikarna **OSC 1, OSC 2, OSC 3**. En prick ● betyder att den hörs.
+- **FORM 1–3:** välj form. **PÅ** slår på den.
+- **STEG, SLAG, VRID:** rytmen. 16 steg och 4 slag är fyra jämna slag.
+- **TAKT:** 1/4, 1/8, 1/16, 1/16T eller 1/32.
+- **BAKÅT:** var i degeln skuren hämtas: NU, 1/16 sedan, 1/8, 1/4, 1/2, 1 takt sedan eller slump.
+- **LÄNGD, TON, KORN** (1–8 snabba upprepningar), **BAKLÄNGES** och **NIVÅ**.
+- **ETTAN:** alla formar börjar om på steg ett varje 1, 2, 4 eller 8 takter. Skeva längder som 7 och 5 glider isär, men landar alltid på ettan.
 
-Varje oscillator har en **TYP**:
+## ÄSSJAN
 
-| Typ | POSITION-ratten | FORM-ratten |
-|---|---|---|
-| Vågtabell | glider genom tabellens 32 vågor | BÖJ: trycker ihop vågen |
-| Partikel | var i tabellen kornen tas | TÄTHET: glesa långa korn eller täta korta |
-| Resonator | MATERIAL: sträng → stav → klocka | KLANG: hur länge det ringer |
-| Kärna (FM) | INDEX: hur mycket det vrids | RATIO: modulatorns tonhöjd |
-| Analog | VÅG: såg → fyrkant | SKEV: sned, nasal våg |
+- **GLÖD:** varm mättning.
+- **FILTER:** vänster mörkt, höger tunt.
+- **RYMD:** rumsklang.
+- **OMSMÄLTNING:** kornen matas tillbaka in i degeln. Ljudet smälter om och om igen. Den kan aldrig skena.
+- **SKANNA:** med FIL vandrar läshuvudet genom filen, framåt eller bakåt, i vilken fart du vill.
+- **DÉJÀ VU:** slumpen låses i en slinga lika lång som ETTAN. Högt = samma variation kommer tillbaka varje gång.
+- **KAOS:** slag faller bort, skurar byter plats. Ettan står kvar.
 
-**TABELL:** 12 egna vågtabeller: Grund, Puls, Synk, Veck, Vokal, Trappa, Glas, Spektrum, Metall, Orgel, Kvint och CZ Reso.
+## KLAVIATUR och MIDI
 
-**MUTATOR** (Vågtabell, och Veck även på Analog) och **MUTATION** (hur mycket):
+Slå på **KLAVIATUR** så spelar molnet bara när du håller tangenter, i deras tonhöjd. C3 är originaltonhöjden. I Bitwig: lägg MASUGN på ett instrumentspår, eller skicka noter till den.
 
-| Mutator | Låter |
+MIDI-gester, funkar alltid:
+
+| Tangent | Gest |
 |---|---|
-| FM | skarp och metallisk |
-| Synk | skrikig synk, svep den med kuvert 3 |
-| Veck | vikt våg, varm och tjock |
-| Super | sju vågor isär stämda, som en supersåg |
-| Fasdiff | pulsbredd av vilken våg som helst |
+| C0 | FRYS så länge du håller |
+| C#0 | SMÄLT: tre gånger tätare moln |
+| D0 | STELNA: inga nya korn, bara svansen |
+| D#0 | BAKÅT: alla nya korn baklänges |
 
-**NIVÅ, OKTAV, TON och FIN** finns för varje oscillator. **BRUS**, **SPRIDNING** (ackord i stereo) och **BINAURAL** gäller alla tre.
+## 30 ljud i sex grupper
 
-Skärmen visar tabellen. Den gula vågen är där POSITION står, med mutatorn på.
+- **SMÄLT:** moln och mattor (Smältugnen, Varm dimma, Oktavmoln, Kvinter i ugnen, Mollregn, Sakta lava)
+- **GJUT:** beat-repeat i takt (Beat-repeat 1/8, Stammande rullar, Takten innan, Fem mot sju, Triolsmide, Baklänges gjutning)
+- **STELNA:** frysta ögonblick och eviga klanger (Fryst ögonblick, Is i degeln, Omsmältningen, Evig klang, Svävande dub)
+- **SLAGG:** smutsigt och trasigt (Slaggskrot, Gnistregn, Trasig kassett, Kaos landar, Krossverket)
+- **KLAVIATUR:** spela med tangenterna (Spelbar matta, Kornklocka, Oktavkör, Gjuten arpeggio)
+- **LÅT:** för en hel låt som fil (Skanna låten, Remix i takt, Låten baklänges, Stillastående låt)
 
-### FILTER
-- Två filter: **Ladder 24** (fet och rund), **LP 12**, **Band**, **HP**, **Notch**, **Kam** (metalliska, stämda toner) eller **Av**.
-- **Serie / Parallell** uppe till höger: filter 1 och sedan 2, eller båda samtidigt.
-- **ENV-MOD**, **TANGENT**, **DRIV IN** och **HETTA**.
+Filen du laddat sparas med projektet. Flyttar du filen, ladda den igen.
 
-### KUVERT
-Tre rader: röd styr filtret, gul styr volymen, grå är **kuvert 3** som du kopplar vart du vill i MOD.
+## Bygget
 
-### LFO
-Två LFO:er. Form: sinus, triangel, såg, fyrkant, slump eller mjuk slump. **TAKT** på = följer Bitwigs tempo. Med BINAURAL går LFO:n lite olika i vänster och höger öra.
-
-### MOD
-Fyra kopplingar. Välj **KÄLLA** (LFO, kuvert, anslag, modhjul, slump, tangent, aftertouch) och **MÅL** (position, form, mutation, nivå, ton, cutoff, resonans, brus, volym, panorering). Ratten till höger är hur mycket. Vänster om mitten = åt andra hållet.
-
-Tips: **LFO 1 → OSC 1 pos** får tabellen att röra sig. **Kuvert 3 → OSC 1 mutation** med Synk ger klassiska synksvep.
-
-### EFFEKT
-**DRIV**, **KÖR**, **SHIMMER**, **RUM** med **STORLEK**, och **BREDD**.
-
-## För utvecklare
-
-`tools/MasugnTest.cpp` spelar alla ljud (både A och B) genom motorn, letar efter fel och mäter volymen. Volymerna i `src/Presets.h` kommer därifrån. `--bench` mäter hur tungt det är med åtta toner.
+GitHub bygger automatiskt för Mac (Intel och Apple Silicon, macOS 11 och senare) och Windows varje gång något läggs på main. Varje bygge blir en release.

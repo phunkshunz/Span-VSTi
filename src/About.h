@@ -2,7 +2,7 @@
 
 #include "Gui.h"
 
-// Om-sidan som öppnas när man klickar på loggan. Klick var som helst stänger.
+// MASKINHALLEN: om-sidan som öppnas när man klickar på loggan. Klick var som helst stänger.
 class AboutOverlay : public juce::Component
 {
 public:
@@ -11,9 +11,9 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        using namespace MasugnColours;
+        using namespace ArmColours;
         g.fillAll (ground.withAlpha (0.9f));
-        auto card = getLocalBounds().withSizeKeepingCentre (680, 540);
+        auto card = getLocalBounds().withSizeKeepingCentre (680, 520);
         g.setColour (panel);
         g.fillRoundedRectangle (card.toFloat(), 8.0f);
         g.setColour (sodium);
@@ -32,22 +32,19 @@ public:
         }
         g.restoreState();
 
-        auto r = card.reduced (44, 26);
-        g.setColour (cold);
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.drawText ("PHUNKSHUNZ AUDIO PRESENTS", r.removeFromTop (16), juce::Justification::centredLeft);
+        auto r = card.reduced (44, 28);
         g.setColour (sodium);
         g.setFont (juce::FontOptions (46.0f, juce::Font::bold).withHorizontalScale (0.8f));
         g.drawText ("MASKINHALLEN", r.removeFromTop (48), juce::Justification::centredLeft);
         g.setColour (muted);
         g.setFont (juce::FontOptions (10.5f));
-        g.drawText (juce::String::fromUTF8 ("BETONG · ARMERING · FUKT · KOLV · SMUTS · VALV · SMIDET · MASUGN"), r.removeFromTop (16), juce::Justification::centredLeft);
-        r.removeFromTop (22);
+        g.drawText (juce::String::fromUTF8 ("BETONG  ·  FUKT  ·  FRÄS  ·  SMIDET  ·  SMUTS  ·  MASUGN"), r.removeFromTop (16), juce::Justification::centredLeft);
+        r.removeFromTop (26);
 
         g.setColour (text);
         g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
         g.drawText (juce::String::fromUTF8 ("Byggt i ett båtvarv."), r.removeFromTop (30), juce::Justification::centredLeft);
-        r.removeFromTop (10);
+        r.removeFromTop (12);
 
         juce::AttributedString body;
         body.setLineSpacing (5.0f);
@@ -58,19 +55,15 @@ public:
         add ("Docklands", true);
         add (".\n\nDär lärde jag mig hur techno ska kännas: basen som får plåten att skramla, golvet som svettas, "
              "och rytmen som hänger efter, snubblar och ändå alltid landar på ettan.\n\n"
-             "Alla maskiner i ");
-        add ("MASKINHALLEN", true);
-        add (" har namn efter något man hittar på ett bygge eller i en maskinhall. ");
+             "Någon sa att min musik låter som ett fuktigt betonggolv. Det tog jag som ett beröm.\n\n");
         add ("MASUGN", true);
-        add (" är ugnen där metallen smälts om. Varje ton glöder i två halvor, vänster och höger, "
-             "och SMÄLT-ratten flyter från ett ljud till ett annat.\n\n");
-        add ("Phunkshunz AUDIO", true);
-        add (" är en ordlek på function: maskiner som gör en sak, och gör den hårt.");
+        add (" är ugnen i Maskinhallen: allt du matar in smälts ner till korn och gjuts om i takt. "
+             "Det flyter, det fräser, och det landar alltid på ettan.");
         juce::TextLayout layout;
         layout.createLayout (body, (float) r.getWidth());
         layout.draw (g, r.removeFromTop ((int) layout.getHeight() + 4).toFloat());
 
-        auto foot = card.reduced (44, 20).removeFromBottom (18);
+        auto foot = card.reduced (44, 22).removeFromBottom (18);
         g.setColour (muted);
         g.setFont (juce::FontOptions (10.5f));
         g.drawText (product + juce::String::fromUTF8 ("  ·  ") + line, foot, juce::Justification::centredLeft);

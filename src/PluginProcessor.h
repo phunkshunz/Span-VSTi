@@ -1,89 +1,60 @@
 #pragma once
 
-#include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include "Params.h"
+#include "Engine.h"
 #include "Presets.h"
-#include <deque>
 
-// MASUGN: vågtabells-synth med partiklar, resonatorer och FM. Phunkshunz AUDIO, serien MASKINHALLEN.
 class MasugnProcessor : public juce::AudioProcessor
 {
 public:
     MasugnProcessor();
+    ~MasugnProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
-    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-
     const juce::String getName() const override { return "MASUGN"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 6.0; }
-
-    // Ljuden syns också i DAW:ens preset-lista
-    int getNumPrograms() override { return (int) masugn::factoryPresets().size(); }
-    int getCurrentProgram() override { return juce::jmax (0, currentPreset.load()); }
-    void setCurrentProgram (int index) override { loadPreset (index); }
-    const juce::String getProgramName (int index) override
-    {
-        const auto& list = masugn::factoryPresets();
-        return juce::isPositiveAndBelow (index, (int) list.size()) ? list[(size_t) index].group + " - " + list[(size_t) index].name : juce::String();
-    }
+    double getTailLengthSeconds() const override { return 4.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
 
-    void getStateInformation (juce::MemoryBlock& destData) override;
-    void setStateInformation (const void* data, int sizeInBytes) override;
+    void setParam (const juce::String& id, float realValue);
+    void applyPreset (int index);
+    void randomiseAll();
+
+    // FILEN: läses in i bakgrunden (högst 3 minuter). Tom fil = ta bort.
+    void loadFile (const juce::File& f);
+    void clearFile();
+    std::shared_ptr<const mu::FileData> getFile() const { return engine.currentFile(); }
+    std::atomic<bool> fileLoading { false };
+    static bool isAudioFile (const juce::File& f) { return f.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg"); }
+
+    mu::Patch readPatch() const;
 
     juce::AudioProcessorValueTreeState apvts;
-    juce::MidiKeyboardState keyboardState;
-
-    void loadPreset (int index);
+    mu::Engine engine;
     std::atomic<int> currentPreset { -1 };
-
-    // TÄRNINGAR: blandar ljud ur samma grupp och skruvar lite, så att det blir något nytt men aldrig skrik.
-    enum Dice { DiceAll, DiceOsc, DiceFilter, DiceEnv, DiceMod, DiceFx };
-    void dice (int what);
-    bool undo();
-    bool canUndo() const { return ! undoStack.empty(); }
-    std::atomic<int> diceCount { 0 };
-
-    juce::String currentGroup() const;
-
-    // SMÄLT: ljud B. Ratten SMÄLT glider från panelens ljud (A) till B.
-    void copyAtoB();          // B blir som A
-    void swapAB();            // byt plats på A och B
-    void diceB();             // slumpa ett nytt B nära A
-    std::array<float, masugn::NumParams> getB() const;
-    std::atomic<int> bChanged { 0 };
-
-    std::atomic<float> level { 0.0f }, valveReduction { 0.0f };
-
-    static juce::String idOf (int p) { return masugn::paramDefs()[(size_t) p].id; }
+    std::atomic<bool> playingLive { false };
 
 private:
-    std::array<float, masugn::NumParams> readValues() const;
-    void setValues (const std::array<float, masugn::NumParams>& v, const juce::Array<int>& only);
-    void pushUndo();
-    void setB (const std::array<float, masugn::NumParams>& v);
-    void storeB (juce::ValueTree& state) const;
-    void restoreB (const juce::ValueTree& state);
-
-    masugn::Engine engine;
-    std::array<std::atomic<float>*, masugn::NumParams> raw {};
-    float modWheel = 0.0f, bend = 0.0f;
-    std::atomic<bool> panicPending { false };
-    double sr = 44100.0;
-    std::deque<juce::MemoryBlock> undoStack;
-    juce::Random diceRng;
-
-    // ljud B: skrivs från panelen, läses i ljudtråden (låset hålls bara en kort kopiering)
-    std::array<float, masugn::NumParams> soundB {};
-    mutable juce::SpinLock bLock;
-    std::array<float, masugn::NumParams> audioB {};   // ljudtrådens kopia
-
+    double freePpq = 0.0;
+    std::vector<mu::MidiEv> midiEvents;
+    juce::ThreadPool loader { 1 };
+    std::shared_ptr<int> alive = std::make_shared<int> (0);
+    juce::String filePath;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MasugnProcessor)
 };

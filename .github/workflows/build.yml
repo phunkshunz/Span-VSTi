@@ -11,7 +11,28 @@ permissions:
   contents: write # behövs för att skapa releaser
 
 jobs:
+  # Manualen görs till PDF av Chrome och läggs i Mac-zippen.
+  manual:
+    runs-on: ubuntu-24.04 # Chrome finns här; ubuntu-latest byts till Ubuntu 26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gör PDF-manualen
+        run: |
+          mkdir -p dist
+          google-chrome --headless=new --no-sandbox --disable-gpu --no-pdf-header-footer \
+            --virtual-time-budget=20000 --run-all-compositor-stages-before-draw \
+            --print-to-pdf="$PWD/dist/MASUGN-Manual.pdf" "file://$PWD/manual/manual.html"
+          test -s dist/MASUGN-Manual.pdf
+
+      - name: Ladda upp
+        uses: actions/upload-artifact@v4
+        with:
+          name: MASUGN-Manual
+          path: dist/MASUGN-Manual.pdf
+
   macos:
+    needs: manual
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +46,12 @@ jobs:
 
       - name: Bygg
         run: cmake --build build --config Release -j 3
+
+      - name: Hämta manualen
+        uses: actions/download-artifact@v4
+        with:
+          name: MASUGN-Manual
+          path: dist/MASUGN
 
       - name: Paketera
         run: |
@@ -46,8 +73,8 @@ jobs:
           name: MASUGN-macOS
           path: dist/MASUGN-macOS.zip
 
-
   windows:
+    needs: manual
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +84,12 @@ jobs:
 
       - name: Bygg
         run: cmake --build build --config Release --parallel 4
+
+      - name: Hämta manualen
+        uses: actions/download-artifact@v4
+        with:
+          name: MASUGN-Manual
+          path: dist/MASUGN
 
       - name: Paketera
         shell: pwsh
@@ -75,10 +108,11 @@ jobs:
           path: dist/MASUGN-Windows.zip
 
   # Varje bygge på main blir en release, så att
-  # .../releases/latest/download/MASUGN-macOS.zip alltid ger senaste versionen.
+  # .../releases/latest/download/MASUGN-macOS.zip
+  # alltid ger senaste versionen. Mac och Windows byggs.
   release:
     if: github.event_name == 'push'
-    needs: [macos, windows]
+    needs: [manual, macos, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -93,7 +127,8 @@ jobs:
           name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('MASUGN bygge {0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
           make_latest: true
-          body: "Ladda ner MASUGN-macOS.zip nedan. Installera enligt README."
+          body: "Ladda ner MASUGN-macOS.zip (Mac) eller MASUGN-Windows.zip (Windows) nedan och installera enligt README. Manualen ligger i zippen och som PDF här."
           files: |
             dist/MASUGN-macOS.zip
             dist/MASUGN-Windows.zip
+            dist/MASUGN-Manual.pdf
