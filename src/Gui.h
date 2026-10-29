@@ -3,37 +3,37 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
-// Utseende: masugnen. Sotig botten, smält metall från orange till vitglödgat.
+// Utseende: spån från svarvning. Mörkt stål, kopparglöd, mässing och kallt stålblått.
 namespace ArmColours
 {
-const juce::Colour ground   { 0xff120f0f };
-const juce::Colour panel    { 0xff1b1716 };
-const juce::Colour raised   { 0xff26201e };
-const juce::Colour line     { 0xff302825 };
-const juce::Colour line2    { 0xff3b312d };
-const juce::Colour text     { 0xffe2d9d2 };
-const juce::Colour muted    { 0xff978b84 };
-const juce::Colour sodium   { 0xffff7a1a };   // smält metall (huvudfärgen)
-const juce::Colour sodiumDk { 0xffc2541a };
-const juce::Colour cold     { 0xffffc94a };   // het gul
-const juce::Colour coldDk   { 0xffd9a032 };
-const juce::Colour concrete { 0xfffff0c8 };   // vitglödgat
-const juce::Colour steel    { 0xff7d8a93 };   // slagg
+const juce::Colour ground   { 0xff111214 };
+const juce::Colour panel    { 0xff191b1e };
+const juce::Colour raised   { 0xff22252a };
+const juce::Colour line     { 0xff2b2f35 };
+const juce::Colour line2    { 0xff363b42 };
+const juce::Colour text     { 0xffdcd8d0 };
+const juce::Colour muted    { 0xff8d9097 };
+const juce::Colour sodium   { 0xffe07a3c };   // koppar (huvudfärgen)
+const juce::Colour sodiumDk { 0xffa9552a };
+const juce::Colour cold     { 0xffe8c25a };   // mässing
+const juce::Colour coldDk   { 0xffb8952f };
+const juce::Colour concrete { 0xff7fa6c4 };   // kallt stålblått
+const juce::Colour steel    { 0xff9aa1aa };
 
-// Glödfärg 0 (svalt järn) .. 1 (vitglödgat)
-inline juce::Colour heat (float h)
+// lådornas färger: KLICK, TICK, RÖST, TON, BRUS, SPÖKE
+inline juce::Colour box (int b)
 {
-    h = juce::jlimit (0.0f, 1.0f, h);
-    const juce::Colour stops[] = { juce::Colour (0xff3a2018), juce::Colour (0xffb0401a), sodium, cold, concrete };
-    const float x = h * 4.0f;
-    const int i = juce::jmin (3, (int) x);
-    return stops[i].interpolatedWith (stops[i + 1], x - (float) i);
+    static const juce::Colour c[] = { juce::Colour (0xffe07a3c), juce::Colour (0xffe8c25a), juce::Colour (0xffd77fa1),
+                                      juce::Colour (0xff7fa6c4), juce::Colour (0xff8fb59a), juce::Colour (0xffb0a4d6) };
+    return c[(size_t) juce::jlimit (0, 5, b)];
 }
 
+// spårens färger
 inline juce::Colour lane (int i)
 {
-    static const juce::Colour c[] = { sodium, cold, concrete, steel };
-    return c[(size_t) juce::jlimit (0, 3, i)];
+    static const juce::Colour c[] = { juce::Colour (0xfff0e6d6), juce::Colour (0xffe07a3c), juce::Colour (0xffe8a05a), juce::Colour (0xffe8c25a),
+                                      juce::Colour (0xffd77fa1), juce::Colour (0xff7fa6c4), juce::Colour (0xff8fb59a), juce::Colour (0xffb0a4d6) };
+    return c[(size_t) juce::jlimit (0, 7, i)];
 }
 } // namespace ArmColours
 
@@ -215,3 +215,73 @@ inline void drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::St
         }
     }
 }
+
+// Liten ratt för spårremsorna: namn under, värdet visas medan man skruvar.
+class MiniKnob : public juce::Component
+{
+public:
+    MiniKnob()
+    {
+        slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+        slider.onValueChange = [this] { repaint(); };
+        slider.onDragStart = [this] { dragging = true; repaint(); };
+        slider.onDragEnd = [this] { dragging = false; repaint(); };
+        addAndMakeVisible (slider);
+    }
+    void attach (juce::AudioProcessorValueTreeState& state, const juce::String& id, const juce::String& label)
+    {
+        attachment.reset();
+        name = label;
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, id, slider);
+        if (auto* p = state.getParameter (id))
+            slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+        slider.setTooltip (label);
+        repaint();
+    }
+    void setAccent (juce::Colour c) { slider.setColour (juce::Slider::rotarySliderFillColourId, c); }
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArmColours;
+        g.setColour (dragging ? text : muted);
+        g.setFont (juce::FontOptions (9.0f, dragging ? juce::Font::bold : juce::Font::plain));
+        g.drawText (dragging ? slider.getTextFromValue (slider.getValue()) : name, getLocalBounds().removeFromBottom (11), juce::Justification::centred, false);
+    }
+    void resized() override { slider.setBounds (getLocalBounds().withTrimmedBottom (11)); }
+    juce::Slider slider;
+private:
+    juce::String name;
+    bool dragging = false;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+// Rullgardin kopplad till en val-parameter.
+class ParamCombo : public juce::ComboBox
+{
+public:
+    void attach (juce::AudioProcessorValueTreeState& state, const juce::String& id)
+    {
+        att.reset();
+        clear (juce::dontSendNotification);
+        if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (id)))
+            addItemList (p->choices, 1);
+        att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, id, *this);
+    }
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> att;
+};
+
+// Av/på-knapp kopplad till en bool-parameter.
+class ParamToggle : public juce::TextButton
+{
+public:
+    using juce::TextButton::TextButton;
+    void attach (juce::AudioProcessorValueTreeState& state, const juce::String& id)
+    {
+        setClickingTogglesState (true);
+        att = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, id, *this);
+    }
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
+};

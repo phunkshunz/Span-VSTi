@@ -1,60 +1,89 @@
 #pragma once
 
 #include "Params.h"
-#include <utility>
-#include <vector>
+#include <map>
 
-// MASUGNs fabrikslägen. Varje läge är en lista med (parameter, värde). Allt annat står på grundläget.
-// Kategorin LÅT ställer också KÄLLA till FIL: ladda en låt och tryck play.
-namespace mu
+namespace sp
 {
 struct Preset
 {
-    const char* cat;
-    const char* name;
-    std::vector<std::pair<const char*, float>> values;
+    juce::String group, name;
+    uint32_t seed = 1;
+    std::vector<std::pair<juce::String, float>> values;
 };
 
-inline const juce::StringArray& presetCats()
-{
-    static const juce::StringArray c { u8 ("SMÄLT"), u8 ("GJUT"), u8 ("STELNA"), u8 ("SLAGG"), u8 ("KLAVIATUR"), u8 ("LÅT") };
-    return c;
-}
-
+// 64 fabriksljud: 8 grupper x 8. Varje grupp har en mall, varje ljud en variation av den.
 inline const std::vector<Preset>& presets()
 {
-    static const std::vector<Preset> p {
-        { "SMÄLT", "Smältugnen", { { "tathet", 12.0f }, { "storlek", 120.0f }, { "position", 0.15f }, { "jitter", 0.2f }, { "moln", 0.7f }, { "mix", 0.6f }, { "rymd", 0.25f }, { "glod", 0.2f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 4.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 2.0f }, { "g1_bak", 2.0f }, { "g1_langd", 0.8f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.8f } } },
-        { "SMÄLT", "Varm dimma", { { "tathet", 30.0f }, { "storlek", 380.0f }, { "position", 0.3f }, { "jitter", 0.6f }, { "moln", 0.8f }, { "stereo", 0.9f }, { "mix", 0.7f }, { "rymd", 0.55f }, { "glod", 0.25f }, { "filter", -0.25f }, { "g1_on", 0.0f } } },
-        { "SMÄLT", "Oktavmoln", { { "tathet", 24.0f }, { "storlek", 260.0f }, { "position", 0.25f }, { "jitter", 0.5f }, { "spridning", 12.0f }, { "skala", 1.0f }, { "moln", 0.75f }, { "stereo", 0.8f }, { "mix", 0.7f }, { "rymd", 0.5f }, { "g1_on", 0.0f } } },
-        { "SMÄLT", "Kvinter i ugnen", { { "tathet", 20.0f }, { "storlek", 300.0f }, { "position", 0.2f }, { "jitter", 0.4f }, { "spridning", 7.0f }, { "skala", 2.0f }, { "moln", 0.75f }, { "stereo", 0.7f }, { "mix", 0.65f }, { "rymd", 0.45f }, { "glod", 0.3f }, { "g1_on", 0.0f } } },
-        { "SMÄLT", "Mollregn", { { "tathet", 40.0f }, { "storlek", 90.0f }, { "position", 0.3f }, { "jitter", 0.7f }, { "spridning", 12.0f }, { "skala", 4.0f }, { "moln", 0.7f }, { "stereo", 1.0f }, { "mix", 0.7f }, { "rymd", 0.4f }, { "form", 2.0f }, { "g1_on", 0.0f } } },
-        { "SMÄLT", "Sakta lava", { { "tathet", 8.0f }, { "storlek", 900.0f }, { "position", 0.4f }, { "jitter", 0.3f }, { "tonhojd", -12.0f }, { "moln", 0.8f }, { "stereo", 0.6f }, { "mix", 0.7f }, { "rymd", 0.5f }, { "glod", 0.35f }, { "filter", -0.3f }, { "g1_on", 0.0f } } },
-        { "GJUT", "Beat-repeat 1/8", { { "moln", 0.0f }, { "mix", 0.8f }, { "rymd", 0.1f }, { "ettan", 3.0f }, { "dejavu", 0.9f }, { "kaos", 0.1f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 4.0f }, { "g1_vrid", 2.0f }, { "g1_takt", 2.0f }, { "g1_bak", 2.0f }, { "g1_langd", 1.0f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.8f }, { "g2_on", 1.0f }, { "g2_steg", 16.0f }, { "g2_slag", 2.0f }, { "g2_vrid", 6.0f }, { "g2_takt", 2.0f }, { "g2_bak", 3.0f }, { "g2_langd", 0.5f }, { "g2_ton", 0.0f }, { "g2_korn", 2.0f }, { "g2_bakl", 0.0f }, { "g2_niva", 0.8f } } },
-        { "GJUT", "Stammande rullar", { { "moln", 0.15f }, { "tathet", 8.0f }, { "mix", 0.8f }, { "rymd", 0.15f }, { "ettan", 3.0f }, { "dejavu", 0.9f }, { "kaos", 0.15f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 5.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 2.0f }, { "g1_bak", 2.0f }, { "g1_langd", 0.9f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.8f }, { "g2_on", 1.0f }, { "g2_steg", 12.0f }, { "g2_slag", 3.0f }, { "g2_vrid", 1.0f }, { "g2_takt", 2.0f }, { "g2_bak", 1.0f }, { "g2_langd", 0.8f }, { "g2_ton", 0.0f }, { "g2_korn", 4.0f }, { "g2_bakl", 0.0f }, { "g2_niva", 0.7f } } },
-        { "GJUT", "Takten innan", { { "moln", 0.0f }, { "mix", 0.7f }, { "rymd", 0.2f }, { "ettan", 3.0f }, { "dejavu", 1.0f }, { "g1_on", 1.0f }, { "g1_steg", 8.0f }, { "g1_slag", 3.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 1.0f }, { "g1_bak", 5.0f }, { "g1_langd", 1.0f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.8f }, { "g2_on", 1.0f }, { "g2_steg", 16.0f }, { "g2_slag", 2.0f }, { "g2_vrid", 3.0f }, { "g2_takt", 2.0f }, { "g2_bak", 4.0f }, { "g2_langd", 0.6f }, { "g2_ton", 12.0f }, { "g2_korn", 1.0f }, { "g2_bakl", 0.0f }, { "g2_niva", 0.6f } } },
-        { "GJUT", "Fem mot sju", { { "moln", 0.2f }, { "tathet", 6.0f }, { "mix", 0.75f }, { "rymd", 0.25f }, { "ettan", 3.0f }, { "dejavu", 0.85f }, { "kaos", 0.15f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 5.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 2.0f }, { "g1_bak", 2.0f }, { "g1_langd", 0.8f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.8f }, { "g2_on", 1.0f }, { "g2_steg", 16.0f }, { "g2_slag", 7.0f }, { "g2_vrid", 0.0f }, { "g2_takt", 2.0f }, { "g2_bak", 3.0f }, { "g2_langd", 0.5f }, { "g2_ton", 7.0f }, { "g2_korn", 1.0f }, { "g2_bakl", 0.0f }, { "g2_niva", 0.6f }, { "g3_on", 1.0f }, { "g3_steg", 7.0f }, { "g3_slag", 2.0f }, { "g3_vrid", 0.0f }, { "g3_takt", 1.0f }, { "g3_bak", 6.0f }, { "g3_langd", 0.9f }, { "g3_ton", -12.0f }, { "g3_korn", 1.0f }, { "g3_bakl", 0.0f }, { "g3_niva", 0.6f } } },
-        { "GJUT", "Triolsmide", { { "moln", 0.1f }, { "tathet", 6.0f }, { "mix", 0.8f }, { "rymd", 0.2f }, { "ettan", 3.0f }, { "dejavu", 0.9f }, { "kaos", 0.1f }, { "g1_on", 1.0f }, { "g1_steg", 12.0f }, { "g1_slag", 5.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 3.0f }, { "g1_bak", 2.0f }, { "g1_langd", 0.9f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.8f }, { "g2_on", 1.0f }, { "g2_steg", 16.0f }, { "g2_slag", 3.0f }, { "g2_vrid", 2.0f }, { "g2_takt", 2.0f }, { "g2_bak", 3.0f }, { "g2_langd", 0.7f }, { "g2_ton", 0.0f }, { "g2_korn", 2.0f }, { "g2_bakl", 0.0f }, { "g2_niva", 0.8f } } },
-        { "GJUT", "Baklänges gjutning", { { "moln", 0.3f }, { "tathet", 6.0f }, { "mix", 0.8f }, { "rymd", 0.3f }, { "ettan", 3.0f }, { "dejavu", 0.9f }, { "kaos", 0.1f }, { "form", 3.0f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 4.0f }, { "g1_vrid", 2.0f }, { "g1_takt", 2.0f }, { "g1_bak", 3.0f }, { "g1_langd", 1.0f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 1.0f }, { "g1_niva", 1.0f }, { "g2_on", 1.0f }, { "g2_steg", 8.0f }, { "g2_slag", 2.0f }, { "g2_vrid", 1.0f }, { "g2_takt", 1.0f }, { "g2_bak", 4.0f }, { "g2_langd", 0.8f }, { "g2_ton", 0.0f }, { "g2_korn", 1.0f }, { "g2_bakl", 0.5f }, { "g2_niva", 0.9f } } },
-        { "STELNA", "Fryst ögonblick", { { "frys", 1.0f }, { "tathet", 35.0f }, { "storlek", 350.0f }, { "position", 0.1f }, { "jitter", 0.15f }, { "moln", 0.8f }, { "stereo", 0.9f }, { "mix", 0.8f }, { "rymd", 0.5f }, { "g1_on", 0.0f } } },
-        { "STELNA", "Is i degeln", { { "frys", 1.0f }, { "tathet", 50.0f }, { "storlek", 180.0f }, { "position", 0.2f }, { "jitter", 0.4f }, { "spridning", 12.0f }, { "skala", 1.0f }, { "moln", 0.75f }, { "stereo", 1.0f }, { "mix", 0.85f }, { "rymd", 0.6f }, { "filter", 0.2f }, { "g1_on", 0.0f } } },
-        { "STELNA", "Omsmältningen", { { "tathet", 26.0f }, { "storlek", 240.0f }, { "position", 0.2f }, { "jitter", 0.35f }, { "omsmalt", 0.7f }, { "moln", 0.7f }, { "stereo", 0.8f }, { "mix", 0.75f }, { "rymd", 0.4f }, { "glod", 0.3f }, { "g1_on", 0.0f } } },
-        { "STELNA", "Evig klang", { { "tathet", 40.0f }, { "storlek", 700.0f }, { "position", 0.05f }, { "jitter", 0.1f }, { "omsmalt", 0.85f }, { "moln", 0.6f }, { "stereo", 0.7f }, { "mix", 0.7f }, { "rymd", 0.6f }, { "filter", -0.2f }, { "g1_on", 0.0f } } },
-        { "STELNA", "Svävande dub", { { "tathet", 14.0f }, { "storlek", 420.0f }, { "position", 0.25f }, { "jitter", 0.3f }, { "omsmalt", 0.5f }, { "moln", 0.7f }, { "stereo", 0.8f }, { "mix", 0.7f }, { "rymd", 0.65f }, { "filter", -0.35f }, { "glod", 0.2f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 2.0f }, { "g1_vrid", 4.0f }, { "g1_takt", 1.0f }, { "g1_bak", 3.0f }, { "g1_langd", 0.6f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.6f } } },
-        { "SLAGG", "Slaggskrot", { { "tathet", 45.0f }, { "storlek", 30.0f }, { "position", 0.4f }, { "jitter", 0.9f }, { "baklanges", 0.4f }, { "spridning", 12.0f }, { "skala", 1.0f }, { "moln", 0.6f }, { "stereo", 1.0f }, { "mix", 0.75f }, { "glod", 0.5f }, { "kaos", 0.4f }, { "ettan", 3.0f }, { "dejavu", 0.6f }, { "form", 1.0f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 6.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 4.0f }, { "g1_bak", 6.0f }, { "g1_langd", 0.5f }, { "g1_ton", 0.0f }, { "g1_korn", 3.0f }, { "g1_bakl", 0.3f }, { "g1_niva", 0.8f } } },
-        { "SLAGG", "Gnistregn", { { "tathet", 80.0f }, { "storlek", 15.0f }, { "position", 0.2f }, { "jitter", 1.0f }, { "spridning", 24.0f }, { "moln", 0.55f }, { "stereo", 1.0f }, { "mix", 0.7f }, { "rymd", 0.3f }, { "glod", 0.3f }, { "form", 2.0f }, { "g1_on", 0.0f } } },
-        { "SLAGG", "Trasig kassett", { { "tathet", 10.0f }, { "storlek", 200.0f }, { "position", 0.3f }, { "jitter", 0.5f }, { "baklanges", 0.5f }, { "spridning", 1.5f }, { "moln", 0.6f }, { "mix", 0.75f }, { "glod", 0.6f }, { "filter", -0.3f }, { "kaos", 0.35f }, { "ettan", 2.0f }, { "dejavu", 0.5f }, { "g1_on", 1.0f }, { "g1_steg", 8.0f }, { "g1_slag", 3.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 1.0f }, { "g1_bak", 6.0f }, { "g1_langd", 0.7f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.5f }, { "g1_niva", 0.8f } } },
-        { "SLAGG", "Kaos landar", { { "tathet", 20.0f }, { "storlek", 60.0f }, { "position", 0.35f }, { "jitter", 0.8f }, { "baklanges", 0.3f }, { "spridning", 12.0f }, { "skala", 4.0f }, { "moln", 0.5f }, { "stereo", 1.0f }, { "mix", 0.8f }, { "glod", 0.4f }, { "kaos", 0.6f }, { "ettan", 3.0f }, { "dejavu", 0.4f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 7.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 2.0f }, { "g1_bak", 6.0f }, { "g1_langd", 0.6f }, { "g1_ton", 0.0f }, { "g1_korn", 2.0f }, { "g1_bakl", 0.3f }, { "g1_niva", 0.8f }, { "g2_on", 1.0f }, { "g2_steg", 11.0f }, { "g2_slag", 4.0f }, { "g2_vrid", 0.0f }, { "g2_takt", 4.0f }, { "g2_bak", 6.0f }, { "g2_langd", 0.4f }, { "g2_ton", 12.0f }, { "g2_korn", 3.0f }, { "g2_bakl", 0.3f }, { "g2_niva", 0.6f }, { "g3_on", 1.0f }, { "g3_steg", 5.0f }, { "g3_slag", 2.0f }, { "g3_vrid", 0.0f }, { "g3_takt", 2.0f }, { "g3_bak", 5.0f }, { "g3_langd", 0.9f }, { "g3_ton", -12.0f }, { "g3_korn", 1.0f }, { "g3_bakl", 0.0f }, { "g3_niva", 0.6f } } },
-        { "SLAGG", "Krossverket", { { "tathet", 25.0f }, { "storlek", 40.0f }, { "position", 0.2f }, { "jitter", 0.6f }, { "moln", 0.5f }, { "mix", 0.8f }, { "glod", 0.6f }, { "filter", 0.25f }, { "kaos", 0.3f }, { "ettan", 3.0f }, { "dejavu", 0.7f }, { "form", 1.0f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 8.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 4.0f }, { "g1_bak", 1.0f }, { "g1_langd", 0.6f }, { "g1_ton", 0.0f }, { "g1_korn", 2.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.55f } } },
-        { "KLAVIATUR", "Spelbar matta", { { "klav", 1.0f }, { "tathet", 30.0f }, { "storlek", 320.0f }, { "position", 0.2f }, { "jitter", 0.4f }, { "moln", 0.8f }, { "stereo", 0.8f }, { "mix", 1.0f }, { "rymd", 0.5f }, { "glod", 0.2f }, { "g1_on", 0.0f } } },
-        { "KLAVIATUR", "Kornklocka", { { "klav", 1.0f }, { "tathet", 40.0f }, { "storlek", 80.0f }, { "position", 0.15f }, { "jitter", 0.3f }, { "moln", 0.75f }, { "stereo", 0.9f }, { "mix", 1.0f }, { "rymd", 0.45f }, { "form", 2.0f }, { "g1_on", 0.0f } } },
-        { "KLAVIATUR", "Oktavkör", { { "klav", 1.0f }, { "tathet", 36.0f }, { "storlek", 260.0f }, { "position", 0.2f }, { "jitter", 0.4f }, { "spridning", 12.0f }, { "skala", 1.0f }, { "moln", 0.75f }, { "stereo", 1.0f }, { "mix", 1.0f }, { "rymd", 0.55f }, { "g1_on", 0.0f } } },
-        { "KLAVIATUR", "Gjuten arpeggio", { { "klav", 1.0f }, { "tathet", 4.0f }, { "storlek", 160.0f }, { "moln", 0.4f }, { "mix", 1.0f }, { "rymd", 0.3f }, { "ettan", 3.0f }, { "dejavu", 0.9f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 6.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 2.0f }, { "g1_bak", 0.0f }, { "g1_langd", 0.7f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.9f }, { "g2_on", 1.0f }, { "g2_steg", 16.0f }, { "g2_slag", 3.0f }, { "g2_vrid", 2.0f }, { "g2_takt", 2.0f }, { "g2_bak", 0.0f }, { "g2_langd", 0.6f }, { "g2_ton", 12.0f }, { "g2_korn", 1.0f }, { "g2_bakl", 0.0f }, { "g2_niva", 0.6f } } },
-        { "LÅT", "Skanna låten", { { "kalla", 1.0f }, { "skanna", 0.5f }, { "tathet", 18.0f }, { "storlek", 200.0f }, { "position", 0.0f }, { "jitter", 0.25f }, { "moln", 0.7f }, { "stereo", 0.7f }, { "mix", 1.0f }, { "rymd", 0.3f }, { "g1_on", 0.0f } } },
-        { "LÅT", "Remix i takt", { { "kalla", 1.0f }, { "skanna", 1.0f }, { "tathet", 6.0f }, { "storlek", 120.0f }, { "moln", 0.4f }, { "mix", 1.0f }, { "rymd", 0.2f }, { "ettan", 3.0f }, { "dejavu", 0.8f }, { "kaos", 0.2f }, { "g1_on", 1.0f }, { "g1_steg", 16.0f }, { "g1_slag", 4.0f }, { "g1_vrid", 0.0f }, { "g1_takt", 2.0f }, { "g1_bak", 2.0f }, { "g1_langd", 1.0f }, { "g1_ton", 0.0f }, { "g1_korn", 1.0f }, { "g1_bakl", 0.0f }, { "g1_niva", 0.55f }, { "g2_on", 1.0f }, { "g2_steg", 16.0f }, { "g2_slag", 3.0f }, { "g2_vrid", 2.0f }, { "g2_takt", 2.0f }, { "g2_bak", 3.0f }, { "g2_langd", 0.8f }, { "g2_ton", 0.0f }, { "g2_korn", 2.0f }, { "g2_bakl", 0.0f }, { "g2_niva", 0.5f }, { "g3_on", 1.0f }, { "g3_steg", 8.0f }, { "g3_slag", 2.0f }, { "g3_vrid", 1.0f }, { "g3_takt", 1.0f }, { "g3_bak", 5.0f }, { "g3_langd", 0.9f }, { "g3_ton", -12.0f }, { "g3_korn", 1.0f }, { "g3_bakl", 0.3f }, { "g3_niva", 0.45f } } },
-        { "LÅT", "Låten baklänges", { { "kalla", 1.0f }, { "skanna", -0.6f }, { "tathet", 20.0f }, { "storlek", 300.0f }, { "jitter", 0.2f }, { "baklanges", 0.8f }, { "moln", 0.75f }, { "stereo", 0.7f }, { "mix", 1.0f }, { "rymd", 0.4f }, { "form", 3.0f }, { "g1_on", 0.0f } } },
-        { "LÅT", "Stillastående låt", { { "kalla", 1.0f }, { "skanna", 0.05f }, { "tathet", 30.0f }, { "storlek", 500.0f }, { "jitter", 0.15f }, { "moln", 0.75f }, { "stereo", 0.9f }, { "mix", 1.0f }, { "rymd", 0.55f }, { "glod", 0.25f }, { "filter", -0.2f }, { "g1_on", 0.0f } } },
-    };
-    return p;
+    static const std::vector<Preset> all = []
+    {
+        struct Tmpl
+        {
+            const char* group;
+            int dna; float svang; int key; int scale; int age; float skiva, band;
+            float tick, klick, rost, ton, luft, spoke;   // nivåer
+            float dTick, dKlick, dRost;                   // tätheter
+            float drift; float kTon, kLangd, kKlick;
+            const char* names[8];
+        };
+        static const Tmpl t[] = {
+            { "PERLON", 3, 0.95f, 9, 0, 1, 0.25f, 0.3f, 0.55f, 0.6f, 0.55f, 0.35f, 0.4f, 0.35f, 0.45f, 0.5f, 0.45f, 0.42f, 49, 0.3f, 0.3f,
+              { "Fuktig Källare", "Gungande Plåt", "Sju Timmar", "Frankfurtbryggan", "Berusad Hi-hat", "Kvart I Sex", "Mjuk Nit", "Efterfest" } },
+            { "PLAYHOUSE", 4, 0.75f, 5, 1, 2, 0.15f, 0.25f, 0.55f, 0.55f, 0.45f, 0.45f, 0.35f, 0.3f, 0.5f, 0.45f, 0.35f, 0.35f, 52, 0.28f, 0.4f,
+              { "Lekstuga", "Glitter I Golvbrunnen", "Spegelkula", "Rak Rygg", "Halv Sju", "Mjukstart", "Luomos Trappa", "Kvällsdopp" } },
+            { "KOMPAKT", 1, 0.7f, 0, 3, 3, 0.1f, 0.35f, 0.5f, 0.5f, 0.3f, 0.55f, 0.4f, 0.2f, 0.45f, 0.4f, 0.3f, 0.3f, 50, 0.35f, 0.3f,
+              { "Kölnervals", "Popteknik", "Grå Puls", "Sockerbit", "Gummiband", "Trevåning", "Sen Buss", "Fyrkant" } },
+            { "TRAPEZ", 4, 0.85f, 2, 0, 1, 0.1f, 0.2f, 0.5f, 0.55f, 0.7f, 0.3f, 0.25f, 0.35f, 0.5f, 0.45f, 0.6f, 0.5f, 53, 0.25f, 0.45f,
+              { "Radiosökaren", "Fonem", "Hackad Kanal", "Tusen Stavelser", "Transistor", "Skvaller", "Mitt Sätt", "Stationsbyte" } },
+            { "MINUS", 0, 0.45f, 7, 4, 0, 0.0f, 0.2f, 0.6f, 0.6f, 0.2f, 0.25f, 0.3f, 0.25f, 0.4f, 0.35f, 0.25f, 0.28f, 47, 0.42f, 0.25f,
+              { "Plastisk", "Minuspol", "Torr Is", "Kall Kontakt", "Tunn Tråd", "Skelett", "Klinisk", "Nolla" } },
+            { "ROMINIMAL", 5, 0.8f, 10, 2, 2, 0.3f, 0.35f, 0.5f, 0.5f, 0.45f, 0.4f, 0.45f, 0.4f, 0.55f, 0.45f, 0.4f, 0.48f, 48, 0.36f, 0.3f,
+              { "Bukarest Sex", "Lång Korridor", "Evighetsloop", "Morgonsol", "Raresh Väg", "Djup Golv", "Tredje Timmen", "Svart Vax" } },
+            { "DUB", 6, 0.6f, 4, 0, 3, 0.35f, 0.45f, 0.4f, 0.4f, 0.25f, 0.6f, 0.55f, 0.45f, 0.35f, 0.3f, 0.25f, 0.25f, 46, 0.45f, 0.2f,
+              { "Basen I Väggen", "Ånga", "Kanal Ett", "Rimfrost", "Djupt Vatten", "Ekot Av Ett Ekot", "Kokpunkt", "Grå Dimma" } },
+            { "MASKINHALLEN", 2, 0.85f, 9, 0, 1, 0.2f, 0.4f, 0.55f, 0.6f, 0.5f, 0.45f, 0.4f, 0.4f, 0.55f, 0.5f, 0.45f, 0.45f, 50, 0.32f, 0.35f,
+              { "Fuktigt Betonggolv", "Docklands", "Svarvspån", "Kopparrör", "Nattskift", "Bärande Vägg", "Smält Bly", "Varvsporten" } },
+        };
+        std::vector<Preset> out;
+        for (int gi = 0; gi < 8; ++gi)
+        {
+            const auto& T = t[gi];
+            for (int k = 0; k < 8; ++k)
+            {
+                Preset p;
+                p.group = T.group;
+                p.name = juce::String::fromUTF8 (T.names[k]);
+                p.seed = mh::hashMix (0xb0a7, (uint32_t) gi, (uint32_t) k);
+                mh::Rng r (p.seed);
+                auto vary = [&] (float v, float amt) { return mh::clampf (v + r.bi() * amt, 0.0f, 1.0f); };
+                auto& v = p.values;
+                v.push_back ({ "dna", (float) T.dna });
+                v.push_back ({ "svang", mh::clampf (T.svang + r.bi() * 0.1f, 0.0f, 1.2f) });
+                v.push_back ({ "tonart", (float) ((T.key + (k % 3 == 2 ? 5 : 0)) % 12) });
+                v.push_back ({ "skala", (float) T.scale });
+                v.push_back ({ "alder", (float) T.age });
+                v.push_back ({ "skiva", T.skiva });
+                v.push_back ({ "band", T.band });
+                v.push_back ({ "glid", vary (0.35f, 0.2f) });
+                v.push_back ({ "bage", k >= 6 ? 0.7f : 0.0f });          // två per grupp kör Bågen
+                v.push_back ({ "bagelangd", (float) (k == 7 ? 3 : 1) });  // sista: 45 min Villalobos-läge
+                v.push_back ({ "k_ton", T.kTon + r.bi() * 2.0f });
+                v.push_back ({ "k_langd", vary (T.kLangd, 0.06f) });
+                v.push_back ({ "k_klick", vary (T.kKlick, 0.08f) });
+                const float lv[kLanes] = { 0.82f, 0.7f, T.klick, T.tick, T.rost, T.ton, T.luft, T.spoke };
+                const float dn[kLanes] = { 0.5f, 0.45f, T.dKlick, T.dTick, T.dRost, 0.35f, 0.35f, 0.4f };
+                for (int i = 0; i < kLanes; ++i)
+                {
+                    v.push_back ({ lid (i, "niva"), i < 2 ? lv[i] : vary (lv[i], 0.08f) });
+                    v.push_back ({ lid (i, "tathet"), vary (dn[i], 0.1f) });
+                    v.push_back ({ lid (i, "drift"), i == 0 ? 0.0f : vary (T.drift * (i == LBas ? 0.5f : 1.0f), 0.08f) });
+                    v.push_back ({ lid (i, "farg"), mh::clampf (laneDefaults (i).farg + r.bi() * 0.25f, -1.0f, 1.0f) });
+                }
+                out.push_back (std::move (p));
+            }
+        }
+        return out;
+    }();
+    return all;
 }
-} // namespace mu
+} // namespace sp

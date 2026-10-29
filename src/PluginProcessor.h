@@ -3,14 +3,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "Params.h"
-#include "Engine.h"
 #include "Presets.h"
+#include "Slingan.h"
 
-class MasugnProcessor : public juce::AudioProcessor
+class SpanProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
-    MasugnProcessor();
-    ~MasugnProcessor() override;
+    SpanProcessor();
+    ~SpanProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -19,11 +19,11 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "MASUGN"; }
+    const juce::String getName() const override { return juce::String::fromUTF8 ("SPÅN"); }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 4.0; }
+    double getTailLengthSeconds() const override { return 2.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
@@ -32,29 +32,60 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
+    // ---- användaråtgärder (meddelandetråden)
     void setParam (const juce::String& id, float realValue);
     void applyPreset (int index);
-    void randomiseAll();
+    void nextAll();
+    void nextLane (int lane);
+    void back();
+    void bookmark();
+    void recall (int index);
 
-    // FILEN: läses in i bakgrunden (högst 3 minuter). Tom fil = ta bort.
-    void loadFile (const juce::File& f);
-    void clearFile();
-    std::shared_ptr<const mu::FileData> getFile() const { return engine.currentFile(); }
-    std::atomic<bool> fileLoading { false };
+    // Radiosökaren: filer/mappar in i biblioteket. Hackas i bakgrunden.
+    void addToLibrary (const juce::StringArray& paths);
+    void clearLibrary();
+    void reloadFactory();
+    void loadGroove (const juce::File& f);      // EGEN groove ur ett trumloop
+    void fetchVentilFallback();                 // HÄMTA VENTIL
+    int librarySize() const { const juce::ScopedLock sl (libLock); return library.size(); }
+    juce::String lastLoaded() const { const juce::ScopedLock sl (libLock); return lastName; }
+    std::atomic<int> busyJobs { 0 };
+    bool ventilAlive() const { return slingan.isAlive (slingaChannel()); }
+
     static bool isAudioFile (const juce::File& f) { return f.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg"); }
 
-    mu::Patch readPatch() const;
-
     juce::AudioProcessorValueTreeState apvts;
-    mu::Engine engine;
+    sp::Engine engine;
     std::atomic<int> currentPreset { -1 };
-    std::atomic<bool> playingLive { false };
+    int bookmarkCount() const { return nextBookmark.load(); }
 
 private:
+    void timerCallback() override;
+    void installBank (std::shared_ptr<sp::Bank> b);
+    std::shared_ptr<sp::Bank> currentBank() const { const juce::ScopedLock sl (bankLock); return bank; }
+    void chopIntoBank (const juce::File& f, int maxSpans, float replaceFraction);
+    void refreshSpoke();
+    int slingaChannel() const { return juce::jlimit (0, 3, (int) std::lround (sp::pv (apvts, "slingakanal")) - 1); }
+
+    sp::ParamCache cache;
+    sp::EngineParams params;
     double freePpq = 0.0;
-    std::vector<mu::MidiEv> midiEvents;
-    juce::ThreadPool loader { 1 };
+    juce::Array<int> held;
+
+    mutable juce::CriticalSection bankLock, libLock;
+    std::shared_ptr<sp::Bank> bank;
+    std::vector<std::pair<std::shared_ptr<sp::Bank>, juce::uint32>> retired;
+    juce::StringArray library;
+    juce::String lastName;
+    juce::ThreadPool pool { 1 };
     std::shared_ptr<int> alive = std::make_shared<int> (0);
-    juce::String filePath;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MasugnProcessor)
+    int64_t lastRadioBar = -1;
+    juce::uint32 lastSpoke = 0;
+    sp::Dna customDna;
+    bool hasCustomDna = false;
+    std::atomic<int> nextBookmark { 0 };
+    mh::Slingan slingan;
+    juce::Random random;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpanProcessor)
 };

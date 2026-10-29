@@ -1,51 +1,52 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MASUGN VERSION 3.0.0)
+project(SPAN VERSION 1.0.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Windows: bygg in C++-runtime i pluginet
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# JUCE hämtas automatiskt vid bygget (eller från JUCE_DIR om den finns lokalt)
+if(DEFINED JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
+    add_subdirectory(${JUCE_DIR} juce)
+else()
+    include(FetchContent)
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 8.0.4
+        GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(JUCE)
+endif()
 
-# JUCE hämtas automatiskt vid bygget
-include(FetchContent)
-FetchContent_Declare(
-    JUCE
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.4
-    GIT_SHALLOW ON)
-FetchContent_MakeAvailable(JUCE)
-
-juce_add_plugin(Masugn
+juce_add_plugin(Span
     COMPANY_NAME "Phunkshunz AUDIO"
-    PRODUCT_NAME "MASUGN"
-    BUNDLE_ID "com.phunkshunz.masugn"
+    PRODUCT_NAME "SPAN"
+    BUNDLE_ID "com.phunkshunz.span"
     PLUGIN_MANUFACTURER_CODE Phnk
-    PLUGIN_CODE Msg2
-    IS_SYNTH FALSE
+    PLUGIN_CODE Span
+    IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
-    VST3_CATEGORIES Fx Delay
-    AU_MAIN_TYPE kAudioUnitType_MusicEffect
+    VST3_CATEGORIES Instrument Sampler Drum
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice
     FORMATS VST3 AU Standalone)
 
-target_sources(Masugn
+target_sources(Span
     PRIVATE
         src/PluginProcessor.cpp
         src/PluginEditor.cpp)
 
-target_compile_definitions(Masugn
+target_compile_definitions(Span
     PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0)
 
-target_link_libraries(Masugn
+target_link_libraries(Span
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
@@ -54,14 +55,8 @@ target_link_libraries(Masugn
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
-# Linux används bara för utveckling och tester: inget ljudkort behövs
-if(UNIX AND NOT APPLE AND TARGET Masugn)
-    target_compile_definitions(Masugn PUBLIC JUCE_ALSA=0 JUCE_JACK=0)
-endif()
-
-# MSVC: läs källkoden som UTF-8
-if(MSVC)
-    if(TARGET Masugn)
-        target_compile_options(Masugn PRIVATE /utf-8 /bigobj)
-    endif()
+# Linux används bara för utveckling och tester: inget ljudkort, inga X-tillägg
+if(UNIX AND NOT APPLE AND TARGET Span)
+    target_compile_definitions(Span PUBLIC JUCE_ALSA=0 JUCE_JACK=0
+        JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XRENDER=0 JUCE_USE_XSHM=0)
 endif()

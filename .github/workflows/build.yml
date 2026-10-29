@@ -1,4 +1,4 @@
-name: Bygg MASUGN för macOS och Windows
+name: Bygg SPÅN för macOS
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   # Manualen görs till PDF av Chrome och läggs i Mac-zippen.
   manual:
-    runs-on: ubuntu-24.04 # Chrome finns här; ubuntu-latest byts till Ubuntu 26
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -22,14 +22,14 @@ jobs:
           mkdir -p dist
           google-chrome --headless=new --no-sandbox --disable-gpu --no-pdf-header-footer \
             --virtual-time-budget=20000 --run-all-compositor-stages-before-draw \
-            --print-to-pdf="$PWD/dist/MASUGN-Manual.pdf" "file://$PWD/manual/manual.html"
-          test -s dist/MASUGN-Manual.pdf
+            --print-to-pdf="$PWD/dist/SPAN-Manual.pdf" "file://$PWD/manual/manual.html"
+          test -s dist/SPAN-Manual.pdf
 
       - name: Ladda upp
         uses: actions/upload-artifact@v4
         with:
-          name: MASUGN-Manual
-          path: dist/MASUGN-Manual.pdf
+          name: SPAN-Manual
+          path: dist/SPAN-Manual.pdf
 
   macos:
     needs: manual
@@ -50,69 +50,34 @@ jobs:
       - name: Hämta manualen
         uses: actions/download-artifact@v4
         with:
-          name: MASUGN-Manual
-          path: dist/MASUGN
+          name: SPAN-Manual
+          path: dist/SPAN
 
       - name: Paketera
         run: |
-          ART=build/Masugn_artefacts/Release
-          mkdir -p dist/MASUGN
-          cp -R "$ART/VST3/MASUGN.vst3" dist/MASUGN/
-          cp -R "$ART/AU/MASUGN.component" dist/MASUGN/
-          cp -R "$ART/Standalone/MASUGN.app" dist/MASUGN/
-          cp scripts/installera.command dist/MASUGN/
-          chmod +x dist/MASUGN/installera.command
-          for b in dist/MASUGN/MASUGN.vst3 dist/MASUGN/MASUGN.component dist/MASUGN/MASUGN.app; do
+          ART=build/Span_artefacts/Release
+          mkdir -p dist/SPAN
+          cp -R "$ART/VST3/SPAN.vst3" dist/SPAN/
+          cp -R "$ART/AU/SPAN.component" dist/SPAN/
+          cp -R "$ART/Standalone/SPAN.app" dist/SPAN/
+          cp scripts/installera.command dist/SPAN/
+          chmod +x dist/SPAN/installera.command
+          for b in dist/SPAN/SPAN.vst3 dist/SPAN/SPAN.component dist/SPAN/SPAN.app; do
             codesign --force --deep --sign - "$b"
           done
-          cd dist && ditto -c -k --keepParent MASUGN MASUGN-macOS.zip
+          cd dist && ditto -c -k --keepParent SPAN SPAN-macOS.zip
 
       - name: Ladda upp
         uses: actions/upload-artifact@v4
         with:
-          name: MASUGN-macOS
-          path: dist/MASUGN-macOS.zip
-
-  windows:
-    needs: manual
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Konfigurera
-        run: cmake -B build -G "Visual Studio 17 2022" -A x64
-
-      - name: Bygg
-        run: cmake --build build --config Release --parallel 4
-
-      - name: Hämta manualen
-        uses: actions/download-artifact@v4
-        with:
-          name: MASUGN-Manual
-          path: dist/MASUGN
-
-      - name: Paketera
-        shell: pwsh
-        run: |
-          $ART = "build/Masugn_artefacts/Release"
-          New-Item -ItemType Directory -Force dist/MASUGN | Out-Null
-          Copy-Item -Recurse "$ART/VST3/MASUGN.vst3" dist/MASUGN/
-          Copy-Item "$ART/Standalone/MASUGN.exe" dist/MASUGN/
-          Copy-Item scripts/installera.bat dist/MASUGN/
-          Compress-Archive -Path dist/MASUGN -DestinationPath dist/MASUGN-Windows.zip
-
-      - name: Ladda upp
-        uses: actions/upload-artifact@v4
-        with:
-          name: MASUGN-Windows
-          path: dist/MASUGN-Windows.zip
+          name: SPAN-macOS
+          path: dist/SPAN-macOS.zip
 
   # Varje bygge på main blir en release, så att
-  # .../releases/latest/download/MASUGN-macOS.zip
-  # alltid ger senaste versionen. Mac och Windows byggs.
+  # .../releases/latest/download/SPAN-macOS.zip alltid ger senaste versionen.
   release:
     if: github.event_name == 'push'
-    needs: [manual, macos, windows]
+    needs: [manual, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -123,12 +88,11 @@ jobs:
       - name: Skapa release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('bygge-{0}', github.run_number) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('MASUGN bygge {0}', github.run_number) }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('span-bygge-{0}', github.run_number) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('SPÅN bygge {0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
           make_latest: true
-          body: "Ladda ner MASUGN-macOS.zip (Mac) eller MASUGN-Windows.zip (Windows) nedan och installera enligt README. Manualen ligger i zippen och som PDF här."
+          body: "Ladda ner SPAN-macOS.zip nedan och installera enligt README. Manualen ligger i zippen och som PDF här."
           files: |
-            dist/MASUGN-macOS.zip
-            dist/MASUGN-Windows.zip
-            dist/MASUGN-Manual.pdf
+            dist/SPAN-macOS.zip
+            dist/SPAN-Manual.pdf

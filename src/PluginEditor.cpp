@@ -1,543 +1,584 @@
 #include "PluginEditor.h"
+#include "GuldView.h"
 
+using namespace sp;
 using namespace ArmColours;
-using namespace mu;
-using juce::String;
-using ComboAtt = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
 namespace
 {
-juce::Colour formColour (int f) { static const juce::Colour c[] = { sodium, cold, steel }; return c[juce::jlimit (0, 2, f)]; }
+juce::String U (const char* s) { return juce::String::fromUTF8 (s); }
 
-//==============================================================================
-class DiceButton : public juce::Button
+void label (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& t, juce::Colour c = muted, float size = 9.5f, juce::Justification j = juce::Justification::centredLeft)
+{
+    g.setColour (c);
+    g.setFont (juce::FontOptions (size, juce::Font::bold));
+    g.drawText (t, r, j, false);
+}
+
+// ---------------------------------------------------------------- loggan
+class Logo : public juce::Component
 {
 public:
-    explicit DiceButton (const String& tip = {}, const String& text = {}) : juce::Button ("dice"), label (text) { setTooltip (tip); }
-    void paintButton (juce::Graphics& g, bool over, bool down) override
-    {
-        auto r = getLocalBounds().toFloat().reduced (1.0f);
-        if (label.isNotEmpty())
-        {
-            g.setColour (down ? raised.brighter (0.15f) : (over ? raised.brighter (0.06f) : raised)); g.fillRoundedRectangle (r, 4.0f);
-            g.setColour (over ? sodium : line2); g.drawRoundedRectangle (r, 4.0f, 1.0f);
-            g.setColour (ArmColours::text); g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
-            g.drawText (label, r.withTrimmedLeft (r.getHeight()), juce::Justification::centred);
-            r = r.removeFromLeft (r.getHeight()).reduced (4.0f);
-        }
-        const float s = juce::jmin (r.getWidth(), r.getHeight());
-        auto d = juce::Rectangle<float> (s, s).withCentre (r.getCentre());
-        g.setColour (down ? sodium.brighter (0.2f) : (over ? sodium : sodiumDk)); g.fillRoundedRectangle (d, s * 0.22f);
-        g.setColour (ground); const float pr = s * 0.09f;
-        auto pip = [&] (float fx, float fy) { g.fillEllipse (d.getX() + d.getWidth() * fx - pr, d.getY() + d.getHeight() * fy - pr, pr * 2, pr * 2); };
-        if (face % 2 == 1) pip (0.5f, 0.5f);
-        if (face >= 2) { pip (0.27f, 0.27f); pip (0.73f, 0.73f); }
-        if (face >= 4) { pip (0.73f, 0.27f); pip (0.27f, 0.73f); }
-        if (face == 6) { pip (0.27f, 0.5f); pip (0.73f, 0.5f); }
-    }
-    void roll() { face = juce::Random::getSystemRandom().nextInt (6) + 1; repaint(); }
-    int face = 5; String label;
-};
-
-//==============================================================================
-// UGNEN: degeln som en glödande ring, kornen som gnistor där de läser, gjutformarna runt om.
-class Furnace : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    explicit Furnace (MasugnProcessor& p) : proc (p)
-    {
-        setTooltip (String::fromUTF8 ("Degeln: ljudet som smälts, varvet runt. Gnistorna är kornen, där de läser just nu. Ytterst: gjutformarna."));
-    }
-
-    void tick()
-    {
-        for (int f = 0; f < kForms; ++f)
-        {
-            const int c = proc.engine.formHits[(size_t) f].load();
-            if (c != lastHits[(size_t) f]) { lastHits[(size_t) f] = c; flash[(size_t) f] = 1.0f; }
-            flash[(size_t) f] *= 0.82f;
-        }
-        repaint();
-    }
-
+    std::function<void()> onClick;
     void paint (juce::Graphics& g) override
     {
-        const auto p = proc.readPatch();
-        auto b = getLocalBounds().toFloat();
-        const auto c = b.getCentre();
-        const float R = juce::jmin (b.getWidth(), b.getHeight()) * 0.5f - 12.0f;
-        const float rDeg = R * 0.62f;
-        const auto file = proc.getFile();
-        const bool showFile = p.source == SrcFil && file != nullptr;
-
-        // glöd i botten
-        const float heatAmt = 0.35f + 0.4f * p.glod + 0.25f * juce::jmin (1.0f, proc.engine.outLevel.load() * 2.0f);
-        g.setGradientFill (juce::ColourGradient (heat (heatAmt).withAlpha (0.22f), c, ground.withAlpha (0.0f), c.translated (R, 0), true));
-        g.fillEllipse (juce::Rectangle<float> (R * 2.0f, R * 2.0f).withCentre (c));
-
-        // degeln (eller filen): vågform runt ringen
+        auto r = getLocalBounds();
+        g.setColour (sodium);
+        g.setFont (juce::FontOptions (44.0f, juce::Font::bold).withHorizontalScale (0.85f));
+        g.drawText (U ("SPÅN"), r.removeFromTop (48), juce::Justification::centredLeft);
+        g.setColour (muted);
+        g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+        g.drawText ("MASKINHALLEN", r.removeFromTop (12), juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (9.0f));
+        g.drawText ("Phunkshunz AUDIO", r.removeFromTop (12), juce::Justification::centredLeft);
+        // spånstrimlor
+        for (int i = 0; i < 9; ++i)
         {
-            const int nb = 256;
-            juce::Path wave;
-            for (int k = 0; k <= nb; ++k)
-            {
-                float v = 0.0f;
-                if (showFile) v = file->peaks[(size_t) ((k % nb) * (int) file->peaks.size() / nb)];
-                else
-                {
-                    const auto& d = proc.engine.crucible();
-                    const int len = proc.engine.crucibleLen(), wp = proc.engine.writePosLive.load();
-                    // ringen visar de senaste 8 sekunderna, nu = högst upp
-                    const int idx = (int) ((wp + (juce::int64) len * k / nb) % len);
-                    const int span = juce::jmax (1, len / nb / 8);
-                    for (int s = 0; s < span; s += 4) v = juce::jmax (v, std::abs (d.getSample (0, (idx + s) % len)));
-                }
-                const float rr = rDeg + juce::jmin (1.0f, v * 1.4f) * R * 0.2f;
-                const auto pt = polar (c, rr, (double) k / nb);
-                if (k == 0) wave.startNewSubPath (pt); else wave.lineTo (pt);
-            }
-            g.setColour (sodiumDk.withAlpha (0.2f));
-            g.fillEllipse (juce::Rectangle<float> (rDeg * 2, rDeg * 2).withCentre (c));
-            g.setColour (heat (0.55f).withAlpha (0.85f));
-            g.strokePath (wave, juce::PathStrokeType (1.5f));
-            g.setColour (line2); g.drawEllipse (juce::Rectangle<float> (rDeg * 2, rDeg * 2).withCentre (c), 1.0f);
-        }
-        // nu-markören (skrivhuvudet), eller filens läshuvud
-        {
-            const double a = showFile ? proc.engine.filePosLive.load() : 0.0;
-            g.setColour (concrete);
-            g.drawLine (juce::Line<float> (polar (c, rDeg * 0.86f, a), polar (c, rDeg * 1.32f, a)), 2.0f);
-        }
-
-        // kornen: gnistor där de läser. Nya korn ligger ute vid vågen, gamla sjunker in mot mitten.
-        for (int k = 0; k < Engine::kGrains; ++k)
-        {
-            const float amp = proc.engine.gvAmp[(size_t) k].load();
-            if (amp <= 0.0001f) continue;
-            const bool fromFile = proc.engine.gvFile[(size_t) k].load();
-            if (fromFile != showFile) continue;
-            float pos = proc.engine.gvPos[(size_t) k].load();
-            const float age = juce::jlimit (0.0f, 1.0f, proc.engine.gvAge[(size_t) k].load());
-            if (! showFile)
-            {
-                // degeln ritas med nu högst upp
-                const float wp = (float) proc.engine.writePosLive.load() / (float) juce::jmax (1, proc.engine.crucibleLen());
-                pos -= wp; pos -= std::floor (pos);
-            }
-            const auto pt = polar (c, rDeg * (1.08f - 0.5f * age), pos);
-            const float s = 3.0f + 10.0f * juce::jmin (1.0f, amp * 2.0f) * (1.0f - age);
-            g.setColour (heat (1.0f - age * 0.8f).withAlpha (0.25f * (1.0f - age)));
-            g.fillEllipse (juce::Rectangle<float> (s * 2.4f, s * 2.4f).withCentre (pt));
-            g.setColour (heat (1.0f - age * 0.7f).withAlpha (0.9f * (1.0f - 0.6f * age)));
-            g.fillEllipse (juce::Rectangle<float> (s, s).withCentre (pt));
-        }
-
-        // gjutformarna ytterst
-        const double ppq = proc.engine.ppqLive.load();
-        for (int f = 0; f < kForms; ++f)
-        {
-            const auto& fp = p.forms[(size_t) f];
-            const float rr = R * (0.84f + 0.075f * (float) f);
-            const auto col = formColour (f);
-            g.setColour (line2.withAlpha (fp.on ? 1.0f : 0.4f));
-            g.drawEllipse (juce::Rectangle<float> (rr * 2, rr * 2).withCentre (c), 1.0f);
-            if (! fp.on) continue;
-            const double sb = rateBeats (fp.rate);
-            const double len = p.ettanBars > 0 ? 4.0 * p.ettanBars : 16.0;
-            const double anchor = p.ettanBars > 0 ? std::floor (ppq / len + 1.0e-9) * len : 0.0;
-            const int cur = (int) imod ((int64_t) std::floor ((ppq - anchor) / sb + 1.0e-6), std::max (1, fp.steps));
-            for (int k = 0; k < fp.steps; ++k)
-            {
-                const auto pt = polar (c, rr, (double) k / fp.steps);
-                const bool hit = euclid (k, fp.steps, fp.hits, fp.rot), now = k == cur;
-                if (hit)
-                {
-                    const float s = 8.0f + (now ? 6.0f * flash[(size_t) f] : 0.0f);
-                    g.setColour (now ? heat (0.8f + 0.2f * flash[(size_t) f]) : col);
-                    g.fillEllipse (juce::Rectangle<float> (s, s).withCentre (pt));
-                }
-                else
-                {
-                    g.setColour (now ? ArmColours::text : line2.brighter (0.2f));
-                    const float s = now ? 5.0f : 3.0f;
-                    g.fillEllipse (juce::Rectangle<float> (s, s).withCentre (pt));
-                }
-            }
-        }
-
-        // mitten
-        auto mid = juce::Rectangle<float> (170, 70).withCentre (c);
-        g.setColour (ground.withAlpha (0.8f)); g.fillRoundedRectangle (mid, 8.0f);
-        g.setColour (ArmColours::text); g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-        String top = showFile ? file->name : (p.source == SrcBada ? String::fromUTF8 ("INGÅNG + FIL") : String::fromUTF8 ("INGÅNG"));
-        if (p.frys) top = "FRYST";
-        g.drawFittedText (top, mid.withTrimmedBottom (26).toNearestInt().reduced (8, 0), juce::Justification::centredBottom, 1);
-        g.setColour (muted); g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-        String sub = String (juce::roundToInt (proc.engine.bpmLive.load())) + " BPM";
-        if (p.klav) sub << String::fromUTF8 ("  ·  KLAVIATUR");
-        const int gst = proc.engine.gestureLive.load();
-        if (gst == midi::Frys) sub = "FRYS";
-        else if (gst == midi::Smalt) sub = String::fromUTF8 ("SMÄLT");
-        else if (gst == midi::Stelna) sub = "STELNA";
-        else if (gst == midi::Bakat) sub = String::fromUTF8 ("BAKÅT");
-        g.setColour (gst >= 0 ? sodium : muted);
-        g.drawText (sub, mid.withTrimmedTop (46).withTrimmedBottom (8), juce::Justification::centred);
-        if (p.klav && proc.engine.notesHeld.load() == 0)
-        {
-            g.setColour (muted); g.setFont (juce::FontOptions (10.5f));
-            g.drawText (String::fromUTF8 ("Håll en tangent så smälter ugnen"), b.removeFromBottom (16), juce::Justification::centred);
-        }
-        if (p.source != SrcIngang && file == nullptr)
-        {
-            g.setColour (sodium); g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-            g.drawText (String::fromUTF8 ("Dra in en ljudfil, eller tryck LADDA FIL"), b.removeFromTop (18), juce::Justification::centred);
+            const float x = 116.0f + i * 5.5f, h = 6.0f + (float) ((i * 7) % 5) * 4.0f;
+            g.setColour (i % 3 == 0 ? cold : sodium.withAlpha (0.8f));
+            g.fillRoundedRectangle (x, 34.0f - h, 3.0f, h, 1.5f);
         }
     }
-
-private:
-    static juce::Point<float> polar (juce::Point<float> c, float r, double turns)
-    {
-        const double a = turns * juce::MathConstants<double>::twoPi - juce::MathConstants<double>::halfPi;
-        return { c.x + r * (float) std::cos (a), c.y + r * (float) std::sin (a) };
-    }
-    MasugnProcessor& proc;
-    std::array<int, kForms> lastHits {};
-    std::array<float, kForms> flash {};
+    void mouseUp (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    void mouseEnter (const juce::MouseEvent&) override { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
 };
 
-//==============================================================================
-// GJUTFORMARNA: välj form med flikarna, ställ in den nedanför
-class FormPanel : public juce::Component
+// ---------------------------------------------------------------- spårremsan
+class LaneStrip : public juce::Component
 {
 public:
-    explicit FormPanel (MasugnProcessor& p) : proc (p)
+    LaneStrip (SpanProcessor& p, int laneIndex, std::function<void (int)> openShop) : proc (p), lane (laneIndex), open (std::move (openShop))
     {
-        for (int f = 0; f < kForms; ++f)
+        nameBtn.setButtonText (U (laneName (lane)));
+        nameBtn.setColour (juce::TextButton::buttonColourId, raised);
+        nameBtn.setColour (juce::TextButton::textColourOffId, ArmColours::lane (lane));
+        nameBtn.setTooltip (U ("Öppna verkstaden för ") + U (laneName (lane)));
+        nameBtn.onClick = [this] { open (lane); };
+        addAndMakeVisible (nameBtn);
+        auto& s = proc.apvts;
+        if (lane == LKick)
         {
-            auto& t = tabs[(size_t) f];
-            t.setButtonText ("FORM " + String (f + 1));
-            t.setColour (juce::TextButton::buttonOnColourId, formColour (f));
-            t.setColour (juce::TextButton::textColourOnId, ground);
-            t.setTooltip (String::fromUTF8 ("Välj formen. Färgad = påslagen"));
-            t.onClick = [this, f] { select (f); };
-            addAndMakeVisible (t);
+            knobs[0].attach (s, lid (lane, "niva"), U ("NIVÅ"));
+            knobs[1].attach (s, "k_ton", "TON");
+            knobs[2].attach (s, "k_langd", U ("LÄNGD"));
+            knobs[3].attach (s, "k_klick", "KLICK");
+            frys.setButtonText ("TYST");
+            frys.attach (s, lid (lane, "tyst"));
+            frys.setTooltip (U ("Tysta kicken. Den muteras aldrig av sig själv: den är ankaret."));
         }
-        onBtn.setButtonText (String::fromUTF8 ("PÅ"));
-        onBtn.setClickingTogglesState (true);
-        onBtn.setTooltip (String::fromUTF8 ("Slå på eller av den valda formen"));
-        addAndMakeVisible (onBtn);
-        rate.addItemList (rateNames(), 1); back.addItemList (backNames(), 1);
-        rate.setTooltip (String::fromUTF8 ("Hur fort formen slår"));
-        back.setTooltip (String::fromUTF8 ("Varifrån formen hämtar: hur långt tillbaka i degeln. 1/8 sedan = beat-repeat på det som just hände"));
-        addAndMakeVisible (rate); addAndMakeVisible (back);
-        ettan.addItemList (ettanNames(), 1);
-        ettanAtt = std::make_unique<ComboAtt> (proc.apvts, "ettan", ettan);
-        ettan.setTooltip (String::fromUTF8 ("Var N:e takt börjar alla formerna om på ettan"));
-        addAndMakeVisible (ettan);
-        for (auto& k : knobs) addAndMakeVisible (k);
-        static const char* tips[] = { "Hur många steg ringen har", "Hur många slag, jämnt utspridda (euklidiskt)", "Vrider mönstret",
-                                      "Hur lång bit som gjuts, del av steget", "Tonhöjd för formens korn", "Antal korn per slag: 2-8 blir en stammande rulle",
-                                      "Chans att kornen går baklänges", "Formens volym" };
-        for (size_t k = 0; k < knobs.size(); ++k) knobs[k].slider.setTooltip (String::fromUTF8 (tips[k]));
-        select (0);
+        else
+        {
+            knobs[0].attach (s, lid (lane, "niva"), U ("NIVÅ"));
+            knobs[1].attach (s, lid (lane, "drift"), "DRIFT");
+            knobs[2].attach (s, lid (lane, "tathet"), U ("TÄTHET"));
+            knobs[3].attach (s, lid (lane, "farg"), U ("FÄRG"));
+            frys.setButtonText ("FRYS");
+            frys.attach (s, lid (lane, "frys"));
+            frys.setTooltip (U ("Lås spåret som det är. Håll FRYS och tryck NÄSTA = ARV: nya varianter som ärver det frysta."));
+            nextBtn.setTooltip (U ("Ny variant av bara det här spåret, med samma känsla."));
+            nextBtn.onClick = [this] { proc.nextLane (lane); };
+            addAndMakeVisible (nextBtn);
+        }
+        frys.setColour (juce::TextButton::buttonOnColourId, concrete);
+        addAndMakeVisible (frys);
+        for (auto& k : knobs) { k.setAccent (ArmColours::lane (lane)); addAndMakeVisible (k); }
     }
-    void select (int f)
-    {
-        sel = f;
-        static const char* ids[] = { "steg", "slag", "vrid", "langd", "ton", "korn", "bakl", "niva" };
-        static const char* names[] = { "STEG", "SLAG", "VRID", u8"LÄNGD", "TON", "KORN", u8"BAKLÄNGES", u8"NIVÅ" };
-        for (size_t k = 0; k < knobs.size(); ++k) { knobs[k].attach (proc.apvts, fid (f, ids[k]), String::fromUTF8 (names[k])); knobs[k].setAccent (formColour (f)); }
-        rateAtt.reset(); backAtt.reset(); onAtt.reset();
-        onBtn.setColour (juce::TextButton::buttonOnColourId, formColour (f));
-        onAtt = std::make_unique<ButtonAtt> (proc.apvts, fid (f, "on"), onBtn);
-        rateAtt = std::make_unique<ComboAtt> (proc.apvts, fid (f, "takt"), rate);
-        backAtt = std::make_unique<ComboAtt> (proc.apvts, fid (f, "bak"), back);
-        refreshTabs();
-        repaint();
-    }
-    // flikarna lyser i formens färg när formen är påslagen
-    void refreshTabs()
-    {
-        for (int f = 0; f < kForms; ++f)
-            tabs[(size_t) f].setToggleState (proc.apvts.getRawParameterValue (fid (f, "on"))->load() > 0.5f, juce::dontSendNotification);
-    }
-    void paint (juce::Graphics& g) override
-    {
-        drawPanel (g, getLocalBounds(), "GJUTFORMAR", String::fromUTF8 ("rytmiska skurar i takt"));
-        g.setColour (formColour (sel));
-        const auto t = tabs[(size_t) sel].getBounds().toFloat();
-        g.fillRoundedRectangle (t.getX() + 6, t.getBottom() + 2, t.getWidth() - 12, 2.5f, 1.0f);
-    }
+
+    void setView (const View& v) { view = v; repaint (rollArea); }
+
     void resized() override
     {
-        auto r = getLocalBounds().reduced (12, 8).withTrimmedTop (24);
-        auto row = r.removeFromTop (26);
-        for (auto& t : tabs) { t.setBounds (row.removeFromLeft (82)); row.removeFromLeft (6); }
-        ettan.setBounds (row.removeFromRight (140));
-        r.removeFromTop (10);
-        row = r.removeFromTop (26);
-        onBtn.setBounds (row.removeFromLeft (52)); row.removeFromLeft (8);
-        rate.setBounds (row.removeFromLeft (90)); row.removeFromLeft (8);
-        back.setBounds (row.removeFromLeft (140));
-        r.removeFromTop (6);
-        const int w = r.getWidth() / (int) knobs.size();
-        for (auto& k : knobs) k.setBounds (r.removeFromLeft (w));
+        auto r = getLocalBounds().reduced (4, 3);
+        nameBtn.setBounds (r.removeFromLeft (66).reduced (0, 9));
+        r.removeFromLeft (4);
+        for (auto& k : knobs) k.setBounds (r.removeFromLeft (40));
+        r.removeFromLeft (4);
+        frys.setBounds (r.removeFromLeft (44).reduced (0, 12));
+        r.removeFromLeft (4);
+        auto nb = r.removeFromLeft (50).reduced (0, 12);
+        nextBtn.setBounds (nb);
+        r.removeFromLeft (6);
+        rollArea = r;
     }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (panel);
+        g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5.0f);
+        auto ra = rollArea.toFloat();
+        g.setColour (ground);
+        g.fillRoundedRectangle (ra, 4.0f);
+
+        const auto& pat = view.cur[lane];
+        const float gain = view.laneGain[lane];
+        const juce::Colour col = ArmColours::lane (lane);
+        const float px = ra.getWidth() / 26.0f;
+        const float x0 = ra.getX() + ra.getWidth() * 0.27f;
+        const float now = view.sixteenth;
+        const float frac = now - std::floor (now);
+        const int len = std::max (1, pat.len);
+        const float stepPos = view.stepPos[lane];
+        const int baseStep = (int) std::floor (stepPos);
+
+        // takt-streck
+        for (int s = -7; s <= 19; ++s)
+        {
+            const double abs16 = std::floor (now) + s;
+            const float x = x0 + ((float) s - frac) * px;
+            if (x < ra.getX() || x > ra.getRight()) continue;
+            if (((int64_t) abs16 % 16 + 16) % 16 == 0) { g.setColour (line2); g.drawVerticalLine ((int) x, ra.getY() + 2, ra.getBottom() - 2); }
+            else if (((int64_t) abs16 % 4 + 4) % 4 == 0) { g.setColour (line.withAlpha (0.6f)); g.drawVerticalLine ((int) x, ra.getY() + 8, ra.getBottom() - 8); }
+        }
+        // spånen glider förbi spelhuvudet
+        for (int s = -7; s <= 19; ++s)
+        {
+            const int idx = ((baseStep + s) % len + len) % len;
+            const auto& st = pat.steps[idx];
+            if (! st.on) continue;
+            const float x = x0 + ((float) s - frac + st.micro * 0.01f) * px;
+            if (x < ra.getX() + 2 || x > ra.getRight() - 4) continue;
+            const float h = (st.accent ? 0.86f : (st.ghost ? 0.36f : 0.62f)) * (ra.getHeight() - 8.0f);
+            const float a = (s < 0 ? 0.35f : 1.0f) * (0.35f + 0.65f * gain);
+            g.setColour (col.withAlpha (a));
+            const float w = std::max (3.0f, px * 0.55f);
+            g.fillRoundedRectangle (x, ra.getBottom() - 4.0f - h, w, h, 1.5f);
+            if (st.rev) { g.setColour (ground.withAlpha (a)); g.fillRect (x, ra.getBottom() - 4.0f - h, w, 2.0f); }
+        }
+        // spelhuvud
+        g.setColour (text.withAlpha (0.25f + 0.6f * view.hitFlash[lane]));
+        g.fillRect (x0 - 1.0f, ra.getY() + 1, 2.0f, ra.getHeight() - 2);
+        // info
+        g.setColour (muted);
+        g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+        juce::String info = juce::String (len) + " steg";
+        if (pat.tone > 0.05f) info << U (" · ljusare"); else if (pat.tone < -0.05f) info << U (" · mörkare");
+        g.drawText (info, rollArea.reduced (6, 3), juce::Justification::topRight, false);
+        if (gain < 0.5f && lane != LKick)
+        {
+            g.setColour (muted.withAlpha (0.8f));
+            g.drawText (U ("vilar (Bågen)"), rollArea.reduced (6, 3), juce::Justification::bottomRight, false);
+        }
+        // nivåmätare
+        const float lv = juce::jlimit (0.0f, 1.0f, view.level[lane] * 1.4f);
+        g.setColour (col.withAlpha (0.7f));
+        g.fillRect (ra.getX() + 2, ra.getBottom() - 2.0f, (ra.getWidth() - 4) * lv, 2.0f);
+        // frysta spår får en kall kant
+        if (frys.getToggleState() && lane != LKick)
+        {
+            g.setColour (concrete.withAlpha (0.8f));
+            g.drawRoundedRectangle (ra.reduced (0.5f), 4.0f, 1.4f);
+        }
+    }
+
 private:
-    MasugnProcessor& proc;
-    int sel = 0;
-    std::array<juce::TextButton, kForms> tabs;
-    juce::TextButton onBtn;
-    std::unique_ptr<ButtonAtt> onAtt;
-    juce::ComboBox rate, back, ettan;
-    std::unique_ptr<ComboAtt> rateAtt, backAtt, ettanAtt;
-    std::array<Knob, 8> knobs;
+    SpanProcessor& proc;
+    int lane;
+    std::function<void (int)> open;
+    juce::TextButton nameBtn, nextBtn { U ("NÄSTA") };
+    ParamToggle frys;
+    MiniKnob knobs[4];
+    juce::Rectangle<int> rollArea;
+    View view;
+};
+
+// ---------------------------------------------------------------- lådorna
+class BoxesPanel : public juce::Component
+{
+public:
+    explicit BoxesPanel (SpanProcessor& p) : proc (p)
+    {
+        auto& s = proc.apvts;
+        addBtn (loadBtn, U ("LADDA LJUD…"), U ("Välj filer eller hela mappar. Du kan också dra in dem var som helst i fönstret."));
+        addBtn (factoryBtn, "FABRIK", U ("Tillbaka till det inbyggda råmaterialet."));
+        addBtn (clearBtn, "RENSA", U ("Töm biblioteket."));
+        addBtn (ventilBtn, U ("HÄMTA VENTIL"), U ("Läs in VENTILs senast sparade ljud som spöken (om SLINGAN inte når fram direkt)."));
+        loadBtn.onClick = [this] { choose(); };
+        factoryBtn.onClick = [this] { proc.reloadFactory(); };
+        clearBtn.onClick = [this] { proc.clearLibrary(); };
+        ventilBtn.onClick = [this] { proc.fetchVentilFallback(); };
+        radio.setButtonText ("RADIO");
+        radio.attach (s, "radio");
+        radio.setTooltip (U ("Radiosökaren vrider själv: byter källfil ur ditt bibliotek med jämna mellanrum."));
+        addAndMakeVisible (radio);
+        radioTakt.attach (s, "radiotakt"); addAndMakeVisible (radioTakt);
+        spokeSrc.attach (s, "spokekalla"); addAndMakeVisible (spokeSrc);
+        spokeSrc.setTooltip (U ("Var spöket hämtar sina spån: ditt eget utljud, VENTIL via SLINGAN, eller båda."));
+        kanal.attach (s, "slingakanal", "KANAL");
+        kanal.setAccent (box (5));
+        addAndMakeVisible (kanal);
+    }
+
+    void setView (const View& v) { view = v; repaint(); }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10, 8);
+        r.removeFromTop (22);
+        rows = r.removeFromTop (6 * 26);
+        r.removeFromTop (6);
+        auto row = r.removeFromTop (24);
+        loadBtn.setBounds (row.removeFromLeft (row.getWidth() / 2 + 20).reduced (2, 0));
+        factoryBtn.setBounds (row.reduced (2, 0));
+        r.removeFromTop (4);
+        row = r.removeFromTop (24);
+        radio.setBounds (row.removeFromLeft (70).reduced (2, 0));
+        radioTakt.setBounds (row.reduced (2, 0));
+        r.removeFromTop (4);
+        row = r.removeFromTop (24);
+        clearBtn.setBounds (row.removeFromLeft (70).reduced (2, 0));
+        status = row;
+        r.removeFromTop (8);
+        auto spokeRow = r.removeFromTop (58);
+        spokeTitle = spokeRow.removeFromTop (14);
+        kanal.setBounds (spokeRow.removeFromRight (46));
+        spokeSrc.setBounds (spokeRow.withSizeKeepingCentre (spokeRow.getWidth(), 24).reduced (2, 0));
+        r.removeFromTop (4);
+        ventilBtn.setBounds (r.removeFromTop (24).reduced (2, 0));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        drawPanel (g, getLocalBounds(), U ("LÅDOR"), U ("släpp ljud här"));
+        auto r = rows;
+        for (int b = 0; b < kAllBoxes; ++b)
+        {
+            auto row = r.removeFromTop (26).reduced (0, 3);
+            const int c = view.bankCount[b];
+            label (g, row.removeFromLeft (58), U (b < kNumBoxes ? mh::boxName (b) : "SPÖKE"), box (b), 10.0f);
+            auto num = row.removeFromRight (34);
+            label (g, num, juce::String (c), text, 10.0f, juce::Justification::centredRight);
+            g.setColour (ground);
+            g.fillRoundedRectangle (row.toFloat(), 3.0f);
+            // en hög av spån: staplar som växer med antalet
+            const int bars = std::min (40, (c + 9) / 10);
+            const float w = (float) row.getWidth() / 40.0f;
+            for (int i = 0; i < bars; ++i)
+            {
+                const float h = row.getHeight() * (0.35f + 0.6f * (float) ((i * 37) % 11) / 10.0f);
+                g.setColour (box (b).withAlpha (0.75f));
+                g.fillRect (row.getX() + i * w + 0.5f, (float) row.getBottom() - h, std::max (1.0f, w - 1.0f), h);
+            }
+        }
+        label (g, spokeTitle, U ("SPÖKETS KÄLLA · SLINGAN"), muted, 9.0f);
+        juce::String st;
+        const int lib = proc.librarySize();
+        if (proc.busyJobs.load() > 0) st = U ("hackar…");
+        else if (lib > 0) st = juce::String (lib) + " filer";
+        else st = U ("fabriksljud");
+        if (proc.ventilAlive()) st << U ("  ·  VENTIL ✓");
+        label (g, status, st, muted, 9.5f, juce::Justification::centredRight);
+    }
+
+private:
+    void addBtn (juce::TextButton& b, const juce::String& t, const juce::String& tip) { b.setButtonText (t); b.setTooltip (tip); addAndMakeVisible (b); }
+    void choose()
+    {
+        chooser = std::make_unique<juce::FileChooser> (U ("Välj ljudfiler eller mappar"), juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::canSelectDirectories | juce::FileBrowserComponent::canSelectMultipleItems,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  juce::StringArray paths;
+                                  for (auto& f : fc.getResults()) paths.add (f.getFullPathName());
+                                  if (! paths.isEmpty()) proc.addToLibrary (paths);
+                              });
+    }
+
+    SpanProcessor& proc;
+    View view;
+    juce::TextButton loadBtn, factoryBtn, clearBtn, ventilBtn;
+    ParamToggle radio;
+    ParamCombo radioTakt, spokeSrc;
+    MiniKnob kanal;
+    juce::Rectangle<int> rows, status, spokeTitle;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+// ---------------------------------------------------------------- verkstaden
+class Workshop : public juce::Component
+{
+public:
+    explicit Workshop (SpanProcessor& p) : proc (p)
+    {
+        for (auto& k : knobs) addAndMakeVisible (k);
+        addAndMakeVisible (age); addAndMakeVisible (lada); addAndMakeVisible (tyst);
+        closeBtn.onClick = [this] { setVisible (false); };
+        addAndMakeVisible (closeBtn);
+        tyst.setButtonText ("TYST");
+        tyst.setColour (juce::TextButton::buttonOnColourId, sodium);
+    }
+
+    void openLane (int l)
+    {
+        lane = l;
+        auto& s = proc.apvts;
+        const juce::Colour c = ArmColours::lane (lane);
+        for (auto& k : knobs) { k.setAccent (c); k.setVisible (true); }
+        if (lane == LKick)
+        {
+            knobs[0].attach (s, "k_ton", "TON");
+            knobs[1].attach (s, "k_langd", U ("LÄNGD"));
+            knobs[2].attach (s, "k_klick", "KLICK");
+            knobs[3].attach (s, "k_driv", "DRIV");
+            knobs[4].setVisible (false); knobs[5].setVisible (false);
+            age.setVisible (false); lada.setVisible (false);
+        }
+        else
+        {
+            knobs[0].attach (s, lid (lane, "steg"), "STEG");
+            knobs[1].attach (s, lid (lane, "ton"), "TON");
+            knobs[2].attach (s, lid (lane, "langd"), U ("LÄNGD"));
+            knobs[3].attach (s, lid (lane, "bakl"), U ("BAKLÄNGES"));
+            knobs[4].attach (s, lid (lane, "pan"), "SPRIDNING");
+            if (lane == LBas) knobs[5].attach (s, "glid", "GLID");
+            else knobs[5].attach (s, lid (lane, "drift"), "DRIFT");
+            const bool spans = lane >= LKlick;
+            age.setVisible (spans); lada.setVisible (spans);
+            if (spans) { age.attach (s, lid (lane, "alder")); lada.attach (s, lid (lane, "lada")); }
+        }
+        tyst.attach (s, lid (lane, "tyst"));
+        setVisible (true);
+        toFront (false);
+        repaint();
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (18, 14);
+        auto top = r.removeFromTop (28);
+        closeBtn.setBounds (top.removeFromRight (90));
+        r.removeFromTop (16);
+        auto row = r.removeFromTop (84);
+        for (auto& k : knobs) k.setBounds (row.removeFromLeft (78).reduced (4, 0));
+        r.removeFromTop (18);
+        auto row2 = r.removeFromTop (26);
+        ageArea = row2.removeFromLeft (190);
+        age.setBounds (ageArea.withTrimmedLeft (60));
+        row2.removeFromLeft (20);
+        ladaArea = row2.removeFromLeft (190);
+        lada.setBounds (ladaArea.withTrimmedLeft (50));
+        row2.removeFromLeft (20);
+        tyst.setBounds (row2.removeFromLeft (80));
+        helpArea = r.withTrimmedTop (16);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (ground.withAlpha (0.96f));
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
+        g.setColour (ArmColours::lane (lane));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 6.0f, 1.2f);
+        auto t = getLocalBounds().reduced (18, 14).removeFromTop (28);
+        g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.setColour (text);
+        g.drawText (U ("VERKSTAD  ·  ") + U (laneName (lane)), t, juce::Justification::centredLeft);
+        if (age.isVisible()) { label (g, ageArea.withWidth (56), U ("ÅLDER")); label (g, ladaArea.withWidth (46), U ("LÅDA")); }
+        g.setColour (muted);
+        g.setFont (juce::FontOptions (12.0f));
+        juce::String help;
+        if (lane == LKick) help = U ("Kicken är ankaret: den muteras aldrig och ligger alltid i fas med basen. Allt under 120 Hz blir mono.");
+        else if (lane == LBas) help = U ("STEG 0 = AUTO (mönster ur rytmbiblioteket). GLID = chansen att basen glider ett halvt tonsteg inför ett frasslut. TON flyttar hela basen.");
+        else help = U ("STEG 0 = AUTO: mönster ur rytmbiblioteket. Välj 3–32 för egen polymeter (allt landar ändå på ettan). "
+                       "LÅDA väljer vilka spån spåret spelar. ÅLDER ger 90/00-talets samplarfärg.");
+        g.drawFittedText (help, helpArea, juce::Justification::topLeft, 3);
+    }
+
+private:
+    SpanProcessor& proc;
+    int lane = 0;
+    Knob knobs[6];
+    ParamCombo age, lada;
+    ParamToggle tyst;
+    juce::TextButton closeBtn { U ("STÄNG") };
+    juce::Rectangle<int> ageArea, ladaArea, helpArea;
 };
 } // namespace
 
-//==============================================================================
-class MasugnContent : public juce::Component, private juce::Timer
+// ---------------------------------------------------------------- innehållet
+class SpanContent : public juce::Component, private juce::Timer
 {
 public:
-    explicit MasugnContent (MasugnProcessor& p) : proc (p), furnace (p), forms (p)
+    explicit SpanContent (SpanProcessor& p)
+        : proc (p), boxes (p), workshop (p),
+          guld (p.engine.guld, { panel, line, sodium.withAlpha (0.8f), cold, concrete, text, muted, cold })
     {
-        addAndMakeVisible (furnace);
-        addAndMakeVisible (forms);
+        auto& s = proc.apvts;
+        logo.onClick = [this] { about.setVisible (true); about.toFront (false); };
+        addAndMakeVisible (logo);
 
-        refreshPresetBox();
-        presetBox.onChange = [this] { const int id = presetBox.getSelectedId(); if (id > 0) proc.applyPreset (id - 1); };
-        presetBox.setTextWhenNothingSelected (String::fromUTF8 ("Eget läge"));
+        presetBox.setTextWhenNothingSelected ("PRESET");
+        juce::String group;
+        int itemId = 1;
+        for (const auto& pr : presets())
+        {
+            if (pr.group != group) { group = pr.group; presetBox.addSectionHeading (group); }
+            presetBox.addItem (pr.name, itemId++);
+        }
+        presetBox.onChange = [this] { const int i = presetBox.getSelectedId() - 1; if (i >= 0) proc.applyPreset (i); };
+        if (proc.currentPreset.load() >= 0) presetBox.setSelectedId (proc.currentPreset.load() + 1, juce::dontSendNotification);
         addAndMakeVisible (presetBox);
-        prev.setButtonText ("<"); next.setButtonText (">");
-        prev.onClick = [this] { step (-1); }; next.onClick = [this] { step (1); };
-        addAndMakeVisible (prev); addAndMakeVisible (next);
-        allt.onClick = [this] { allt.roll(); proc.randomiseAll(); };
-        addAndMakeVisible (allt);
 
-        source.addItemList (sourceNames(), 1);
-        sourceAtt = std::make_unique<ComboAtt> (proc.apvts, "kalla", source);
-        source.setTooltip (String::fromUTF8 ("INGÅNG: smälter det som går in i effekten. FIL: smälter filen du laddat (även på ett tomt spår). BÅDA: filen spelar in i degeln tillsammans med ingången"));
-        addAndMakeVisible (source);
-        loadBtn.setButtonText ("LADDA FIL");
-        loadBtn.setTooltip (String::fromUTF8 ("En loop, ett ljud eller en hel låt (högst 3 minuter). Du kan också dra in filen var som helst i fönstret"));
-        loadBtn.onClick = [this] { chooseFile(); };
-        addAndMakeVisible (loadBtn);
-        for (auto* t : { &frys, &klav }) { t->setClickingTogglesState (true); addAndMakeVisible (*t); }
-        frys.setButtonText ("FRYS"); klav.setButtonText ("KLAVIATUR");
-        frys.setTooltip (String::fromUTF8 ("Degeln slutar fyllas: det som finns i den smälts om och om igen"));
-        klav.setTooltip (String::fromUTF8 ("Instrumentläge: ugnen smälter bara när du håller tangenter, i deras tonhöjd (C3 = originaltonhöjd)"));
-        frysAtt = std::make_unique<ButtonAtt> (proc.apvts, "frys", frys);
-        klavAtt = std::make_unique<ButtonAtt> (proc.apvts, "klav", klav);
-        mix.attach (proc.apvts, "mix", "MIX"); ut.attach (proc.apvts, "ut", "UT");
-        addAndMakeVisible (mix); addAndMakeVisible (ut);
+        auto combo = [&] (ParamCombo& c, const char* id, const juce::String& tip) { c.attach (s, id); c.setTooltip (tip); addAndMakeVisible (c); };
+        combo (tonart, "tonart", U ("Tonart. Basen och TON-spånen pitchas in i den. Håll en MIDI-ton för att byta live."));
+        combo (skala, "skala", U ("Skala för TON och BAS."));
+        combo (dna, "dna", U ("Groove-DNA: mikrotiming, betoning och spökslag från 90/00-talets maskiner och skivbolag."));
+        combo (bageLen, "bagelangd", U ("Hur lång Bågen är. 45 min = Villalobos-läge."));
+        combo (ettan, "ettan", U ("Hur ofta skeva polymeter-spår nollställs och landar på ettan."));
+        combo (alder, "alder", U ("Samplarfärg: NY, S950, SP-1200 eller MPC60."));
+        egenBtn.setButtonText (U ("EGEN…"));
+        egenBtn.setTooltip (U ("Dra in eller välj ett trumloop: SPÅN plockar ut dess sväng till EGEN."));
+        egenBtn.onClick = [this] { chooseGroove(); };
+        addAndMakeVisible (egenBtn);
 
-        // smälta
-        static const char* sIds[] = { "tathet", "storlek", "position", "jitter", "moln", "tonhojd", "spridning", "baklanges", "stereo" };
-        static const char* sNames[] = { u8"TÄTHET", "STORLEK", "POSITION", "JITTER", "MOLN", u8"TONHÖJD", "SPRIDNING", u8"BAKLÄNGES", "STEREO" };
-        static const char* sTips[] = {
-            u8"Hur många korn per sekund", u8"Hur långa kornen är", u8"Hur långt bak i degeln molnet läser (i FIL: var i filen)",
-            u8"Slump i var kornen läser", u8"Molnets volym", u8"Kornens tonhöjd", u8"Slump i tonhöjd, i den valda skalan",
-            u8"Chans att ett korn går baklänges", u8"Hur brett kornen sprids" };
-        for (int k = 0; k < 9; ++k)
+        auto knob = [&] (Knob& k, const char* id, const juce::String& name, juce::Colour c, const juce::String& tip)
+        { k.attach (s, id, name); k.setAccent (c); k.slider.setTooltip (tip); addAndMakeVisible (k); };
+        knob (svang, "svang", U ("SVÄNG"), sodium, U ("0 = rakt, 100 = fullt DNA, 120 = lite förbi för extra fylla."));
+        knob (bage, "bage", U ("BÅGE"), cold, U ("0 = statiskt jam. Upp = SPÅN kör en lång kurva: intro, topp, break, tillbaka. Tar hellre bort än lägger till."));
+        knob (glid, "glid", "GLID", sodium, U ("Halvstegs-basen: chansen att basen glider ett halvt tonsteg inför ett frasslut."));
+        knob (skiva, "skiva", "SKIVA", concrete, U ("Vinylsus och lätt wow, väldigt diskret."));
+        knob (band, "band", "BAND", concrete, U ("Bandmättnad på summan."));
+        knob (ut, "ut", "UT", text, U ("Utnivå. Golvgarantin håller toppen under -0,3 dBFS."));
+
+        nextBtn.setButtonText (U ("NÄSTA"));
+        nextBtn.setColour (juce::TextButton::buttonColourId, sodium);
+        nextBtn.setColour (juce::TextButton::textColourOffId, ground);
+        nextBtn.setTooltip (U ("Ny variant av allt, med samma känsla. Frysta spår står kvar och ger känslan (ARV)."));
+        nextBtn.onClick = [this] { proc.nextAll(); };
+        addAndMakeVisible (nextBtn);
+        backBtn.setButtonText ("TILLBAKA");
+        backBtn.setTooltip (U ("Stega bakåt genom de 16 senaste varianterna. Inget går förlorat."));
+        backBtn.onClick = [this] { proc.back(); };
+        addAndMakeVisible (backBtn);
+
+        for (int i = 0; i < kLanes; ++i)
         {
-            sKnobs[(size_t) k].attach (proc.apvts, sIds[k], String::fromUTF8 (sNames[k]));
-            sKnobs[(size_t) k].slider.setTooltip (String::fromUTF8 (sTips[k]));
-            addAndMakeVisible (sKnobs[(size_t) k]);
+            strips[(size_t) i] = std::make_unique<LaneStrip> (proc, i, [this] (int l) { workshop.openLane (l); });
+            addAndMakeVisible (*strips[(size_t) i]);
         }
-        sKnobs[5].setAccent (cold); sKnobs[6].setAccent (cold);
-        skala.addItemList (pitchScaleNames(), 1); form.addItemList (windowNames(), 1);
-        skalaAtt = std::make_unique<ComboAtt> (proc.apvts, "skala", skala);
-        formAtt = std::make_unique<ComboAtt> (proc.apvts, "form", form);
-        skala.setTooltip (String::fromUTF8 ("Skalan som SPRIDNING väljer toner ur"));
-        form.onChange = [this] { form.setTooltip (windowHelp()[form.getSelectedItemIndex()]); };
-        addAndMakeVisible (skala); addAndMakeVisible (form);
+        addAndMakeVisible (boxes);
 
-        // ässjan
-        static const char* aIds[] = { "glod", "filter", "rymd", "omsmalt", "skanna", "dejavu", "kaos" };
-        static const char* aNames[] = { u8"GLÖD", "FILTER", "RYMD", u8"OMSMÄLTNING", "SKANNA", u8"DÉJÀ VU", "KAOS" };
-        static const char* aTips[] = {
-            u8"Mättnad: metallen glöder", u8"Vänster mörkare, höger tunnare, mitten av", u8"Ugnens rum",
-            u8"Kornen matas tillbaka in i degeln och smälts om igen, och igen", u8"I FIL: läshuvudet vandrar genom filen. Plus framåt, minus bakåt",
-            u8"Låser gjutformarnas slump per ETTAN-period: samma variationer kommer tillbaka", u8"Slag faller bort och toner hoppar en oktav" };
-        for (int k = 0; k < 7; ++k)
-        {
-            aKnobs[(size_t) k].attach (proc.apvts, aIds[k], String::fromUTF8 (aNames[k]));
-            aKnobs[(size_t) k].slider.setTooltip (String::fromUTF8 (aTips[k]));
-            addAndMakeVisible (aKnobs[(size_t) k]);
-        }
-        aKnobs[5].setAccent (cold); aKnobs[6].setAccent (cold);
+        guld.product = U ("SPÅN");
+        guld.numLanes = kLanes;
+        guld.laneName = [] (int i) { return U (laneName (i)); };
+        guld.numBookmarks = Engine::kMaxBookmarks;
+        guld.bookmarkAt = [this] (int i) { const auto b = proc.engine.bookmarkInfo (i); return std::make_pair (b.pos, b.used); };
+        guld.onBookmark = [this] { proc.bookmark(); };
+        guld.onRecall = [this] (int i) { proc.recall (i); };
+        addAndMakeVisible (guld);
 
-        about = std::make_unique<AboutOverlay> ("MASUGN", String::fromUTF8 ("granulär smältugn"));
-        addChildComponent (*about);
-        startTimerHz (40);
+        addChildComponent (workshop);
+        addChildComponent (about);
+        startTimerHz (30);
+    }
+
+    void resized() override
+    {
+        logo.setBounds (14, 10, 160, 76);
+        presetBox.setBounds (182, 12, 230, 26);
+        tonart.setBounds (418, 12, 58, 26);
+        skala.setBounds (482, 12, 104, 26);
+        dna.setBounds (592, 12, 132, 26);
+        egenBtn.setBounds (728, 12, 58, 26);
+        int x = 182;
+        for (auto* k : { &svang, &bage, &glid, &skiva, &band, &ut }) { k->setBounds (x, 42, 52, 58); x += 54; }
+        bageLen.setBounds (512, 66, 88, 24);
+        ettan.setBounds (606, 66, 88, 24);
+        alder.setBounds (700, 66, 86, 24);
+        nextBtn.setBounds (812, 12, 176, 50);
+        backBtn.setBounds (812, 68, 84, 26);
+        energyArea = { 902, 68, 86, 26 };
+        int y = 106;
+        for (auto& s : strips) { s->setBounds (8, y, 784, 52); y += 52; }
+        boxes.setBounds (798, 106, 194, 416);
+        workshop.setBounds (8, 106, 784, 416);
+        guld.setBounds (8, 528, 984, 104);
+        about.setBounds (getLocalBounds());
     }
 
     void paint (juce::Graphics& g) override
     {
         g.fillAll (ground);
-        auto top = getLocalBounds().removeFromTop (60).reduced (18, 8);
-        g.setColour (sodium);
-        g.setFont (juce::FontOptions (40.0f, juce::Font::bold).withHorizontalScale (0.82f));
-        g.drawText ("MASUGN", top.removeFromLeft (160), juce::Justification::centredLeft);
-        g.setColour (muted);
-        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-        auto sub = top.removeFromLeft (150);
-        g.drawText ("MASKINHALLEN", sub.removeFromTop (sub.getHeight() / 2), juce::Justification::bottomLeft);
-        g.setFont (juce::FontOptions (10.0f));
-        g.drawText (String::fromUTF8 ("granulär smältugn"), sub, juce::Justification::topLeft);
-
-        drawPanel (g, furnaceArea, "");
-        drawPanel (g, smaltaArea, String::fromUTF8 ("SMÄLTA"), String::fromUTF8 ("molnet av korn"));
-        drawPanel (g, assjaArea, String::fromUTF8 ("ÄSSJAN"), String::fromUTF8 ("glöd, rum, omsmältning och minne"));
-        drawPanel (g, infoArea, "");
-        // info: filen och gesterna
-        auto r = infoArea.reduced (14, 8);
-        const auto file = proc.getFile();
-        g.setColour (ArmColours::text); g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-        String f = proc.fileLoading.load() ? String::fromUTF8 ("Läser filen...") : (file ? "FIL: " + file->name + "  (" + String (file->buf.getNumSamples() / file->sampleRate, 1) + " s)" : String::fromUTF8 ("Ingen fil laddad"));
-        g.drawText (f, r.removeFromTop (18), juce::Justification::centredLeft);
-        g.setColour (muted); g.setFont (juce::FontOptions (10.5f));
-        g.drawText (String::fromUTF8 ("MIDI-gester: C0 FRYS  ·  C#0 SMÄLT  ·  D0 STELNA  ·  D#0 BAKÅT  ·  C2 och uppåt: klaviaturen (C3 = originaltonhöjd)"), r.removeFromTop (18), juce::Justification::centredLeft);
-        g.drawText (String::fromUTF8 ("Dra in en ljudfil var som helst i fönstret. Klicka på loggan för Docklands."), r.removeFromTop (18), juce::Justification::centredLeft);
+        label (g, { 512, 52, 88, 14 }, U ("BÅGENS LÄNGD"));
+        label (g, { 606, 52, 88, 14 }, "ETTAN");
+        label (g, { 700, 52, 86, 14 }, U ("ÅLDER"));
+        // energi + takt
+        g.setColour (raised);
+        g.fillRoundedRectangle (energyArea.toFloat(), 4.0f);
+        auto e = energyArea.reduced (3);
+        g.setColour (cold.withAlpha (0.8f));
+        g.fillRoundedRectangle (e.withWidth ((int) (e.getWidth() * view.energy)).toFloat(), 3.0f);
+        label (g, energyArea.reduced (6, 0), view.playing ? U ("TAKT ") + juce::String (view.bar + 1) : U ("STOPP"), ground, 10.0f, juce::Justification::centred);
     }
 
-    void resized() override
-    {
-        auto r = getLocalBounds();
-        auto top = r.removeFromTop (60).reduced (18, 13);
-        logoArea = { 18, 8, 300, 44 };
-        top.removeFromLeft (300);
-        auto mx = getLocalBounds().removeFromTop (62).removeFromRight (180).reduced (8, 2);
-        ut.setBounds (mx.removeFromRight (80)); mix.setBounds (mx.removeFromRight (80));
-        top.removeFromRight (176);
-        klav.setBounds (top.removeFromRight (92)); top.removeFromRight (6);
-        frys.setBounds (top.removeFromRight (58)); top.removeFromRight (6);
-        loadBtn.setBounds (top.removeFromRight (86)); top.removeFromRight (6);
-        source.setBounds (top.removeFromRight (96)); top.removeFromRight (12);
-        allt.setBounds (top.removeFromRight (74)); top.removeFromRight (8);
-        presetBox.setBounds (top);
-        prev.setBounds ({}); next.setBounds ({});
-
-        r.reduce (16, 0); r.removeFromBottom (14);
-        auto left = r.removeFromLeft (540);
-        r.removeFromLeft (14);
-        furnaceArea = left.removeFromTop (540);
-        furnace.setBounds (furnaceArea.reduced (4));
-        left.removeFromTop (10);
-        infoArea = left;
-
-        smaltaArea = r.removeFromTop (240);
-        r.removeFromTop (10);
-        forms.setBounds (r.removeFromTop (222));
-        r.removeFromTop (10);
-        assjaArea = r;
-        {
-            auto a = smaltaArea.reduced (12, 8).withTrimmedTop (24);
-            auto row1 = a.removeFromTop (a.getHeight() / 2), row2 = a;
-            const int w = row1.getWidth() / 5;
-            for (int k = 0; k < 5; ++k) sKnobs[(size_t) k].setBounds (row1.removeFromLeft (w));
-            auto combos = row2.removeFromRight (w).reduced (2, 12);
-            skala.setBounds (combos.removeFromTop (26)); combos.removeFromTop (10);
-            form.setBounds (combos.removeFromTop (26));
-            for (int k = 5; k < 9; ++k) sKnobs[(size_t) k].setBounds (row2.removeFromLeft (w));
-        }
-        {
-            auto a = assjaArea.reduced (12, 8).withTrimmedTop (22);
-            const int w = a.getWidth() / 7;
-            for (auto& k : aKnobs) k.setBounds (a.removeFromLeft (w));
-        }
-        about->setBounds (getLocalBounds());
-    }
-
-    void mouseDown (const juce::MouseEvent& e) override
-    {
-        if (logoArea.contains (e.getPosition())) { about->setVisible (true); about->toFront (false); }
-    }
+    bool overGroove (juce::Point<int> p) const { return dna.getBounds().expanded (4).contains (p) || egenBtn.getBounds().expanded (4).contains (p); }
 
 private:
     void timerCallback() override
     {
-        furnace.tick();
-        if (slow % 4 == 0) forms.refreshTabs();
-        if (++slow % 8 == 0) repaint (infoArea);
-        const int cur = proc.currentPreset.load();
-        if (presetBox.getSelectedId() != cur + 1) presetBox.setSelectedId (cur >= 0 ? cur + 1 : 0, juce::dontSendNotification);
-    }
-    void chooseFile()
-    {
-        chooser = std::make_unique<juce::FileChooser> (String::fromUTF8 ("Välj en ljudfil att smälta"),
-                                                       juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
-        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+        if (proc.engine.readView ([this] (const View& v) { view = v; }))
         {
-            const auto f = fc.getResult();
-            if (f.existsAsFile()) { proc.loadFile (f); proc.setParam ("kalla", (float) SrcFil); }
-        });
-    }
-    void refreshPresetBox()
-    {
-        presetBox.clear (juce::dontSendNotification);
-        const auto& all = presets();
-        for (const auto& cat : presetCats())
-        {
-            presetBox.addSectionHeading (cat);
-            for (int i = 0; i < (int) all.size(); ++i)
-                if (String::fromUTF8 (all[(size_t) i].cat) == cat) presetBox.addItem (String::fromUTF8 (all[(size_t) i].name), i + 1);
+            for (auto& s : strips) s->setView (view);
+            boxes.setView (view);
+            repaint (energyArea);
         }
-    }
-    void step (int d)
-    {
-        const int n = (int) presets().size();
-        int cur = proc.currentPreset.load();
-        cur = cur < 0 ? (d > 0 ? 0 : n - 1) : (cur + d + n) % n;
-        proc.applyPreset (cur);
+        const int cp = proc.currentPreset.load();
+        if (cp >= 0 && presetBox.getSelectedId() != cp + 1) presetBox.setSelectedId (cp + 1, juce::dontSendNotification);
     }
 
-    MasugnProcessor& proc;
-    Furnace furnace;
-    FormPanel forms;
-    juce::ComboBox presetBox, source, skala, form;
-    std::unique_ptr<ComboAtt> sourceAtt, skalaAtt, formAtt;
-    juce::TextButton prev, next, loadBtn, frys, klav;
-    std::unique_ptr<ButtonAtt> frysAtt, klavAtt;
-    DiceButton allt { String::fromUTF8 ("Slumpa ett helt nytt läge"), "ALLT" };
-    Knob mix, ut;
-    std::array<Knob, 9> sKnobs;
-    std::array<Knob, 7> aKnobs;
+    void chooseGroove()
+    {
+        chooser = std::make_unique<juce::FileChooser> (U ("Välj ett trumloop"), juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc) { if (fc.getResult().existsAsFile()) proc.loadGroove (fc.getResult()); });
+    }
+
+    SpanProcessor& proc;
+    View view;
+    Logo logo;
+    juce::ComboBox presetBox;
+    ParamCombo tonart, skala, dna, bageLen, ettan, alder;
+    juce::TextButton egenBtn, nextBtn, backBtn;
+    Knob svang, bage, glid, skiva, band, ut;
+    std::array<std::unique_ptr<LaneStrip>, kLanes> strips;
+    BoxesPanel boxes;
+    Workshop workshop;
+    mh::GuldTimeline guld;
+    AboutOverlay about { U ("SPÅN"), U ("svarven i Maskinhallen") };
+    juce::Rectangle<int> energyArea;
     std::unique_ptr<juce::FileChooser> chooser;
-    std::unique_ptr<AboutOverlay> about;
-    juce::TooltipWindow tips { this, 600 };
-    juce::Rectangle<int> furnaceArea, smaltaArea, assjaArea, infoArea, logoArea;
-    int slow = 0;
 };
 
-//==============================================================================
-MasugnEditor::MasugnEditor (MasugnProcessor& p) : juce::AudioProcessorEditor (p), proc (p)
+// ---------------------------------------------------------------- editorn
+SpanEditor::SpanEditor (SpanProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
     setLookAndFeel (&lnf);
-    content = std::make_unique<MasugnContent> (p);
+    content = std::make_unique<SpanContent> (p);
     addAndMakeVisible (*content);
+    content->setBounds (0, 0, kW, kH);
+    setResizable (true, true);
+    setResizeLimits (kW * 3 / 4, kH * 3 / 4, kW * 3 / 2, kH * 3 / 2);
+    getConstrainer()->setFixedAspectRatio ((double) kW / kH);
     setSize (kW, kH);
 }
 
-MasugnEditor::~MasugnEditor() { setLookAndFeel (nullptr); }
+SpanEditor::~SpanEditor() { setLookAndFeel (nullptr); }
 
-void MasugnEditor::resized() { content->setBounds (getLocalBounds()); }
-
-bool MasugnEditor::isInterestedInFileDrag (const juce::StringArray& files)
+void SpanEditor::resized()
 {
-    for (auto& f : files) if (MasugnProcessor::isAudioFile (juce::File (f))) return true;
+    const float s = (float) getWidth() / (float) kW;
+    content->setTransform (juce::AffineTransform::scale (s));
+}
+
+bool SpanEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files) { const juce::File file (f); if (file.isDirectory() || SpanProcessor::isAudioFile (file)) return true; }
     return false;
 }
 
-void MasugnEditor::filesDropped (const juce::StringArray& files, int, int)
+void SpanEditor::filesDropped (const juce::StringArray& files, int x, int y)
 {
-    for (auto& f : files)
-        if (MasugnProcessor::isAudioFile (juce::File (f)))
-        {
-            proc.loadFile (juce::File (f));
-            // på ett tomt spår (ingen ingång) vill man nästan alltid smälta filen
-            if ((int) proc.apvts.getRawParameterValue ("kalla")->load() == SrcIngang) proc.setParam ("kalla", (float) SrcFil);
-            break;
-        }
+    const float s = (float) getWidth() / (float) kW;
+    const juce::Point<int> p ((int) (x / s), (int) (y / s));
+    if (content->overGroove (p) && files.size() == 1 && juce::File (files[0]).existsAsFile()) { proc.loadGroove (juce::File (files[0])); return; }
+    proc.addToLibrary (files);
 }

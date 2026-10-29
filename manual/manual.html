@@ -2,21 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>MASUGN – User Manual</title>
+<title>SPÅN – User Manual</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=block">
 <link rel="stylesheet" href="manual.css">
-<style>@page { @bottom-left { content: "MASUGN · USER MANUAL"; } }</style>
+<style>@page { @bottom-left { content: "SPÅN · USER MANUAL"; } }</style>
 </head>
 <body>
 
 <section class="cover">
   <div class="stripe"></div>
-  <div class="kicker">MASKINHALLEN · USER MANUAL · VERSION 3.0</div>
-  <h1>MASUGN</h1>
-  <div class="what">GRANULAR FURNACE · MELT · CAST · FREEZE</div>
-  <p class="tag">Everything that goes in is melted down into the crucible. Out of it, new sound is cast in grains: a floating cloud, and three euclidean casting moulds that pour bursts in time. Skewed, but it always lands on the one.</p>
+  <div class="kicker">MASKINHALLEN · USER MANUAL · VERSION 1.0</div>
+  <h1>SPÅN</h1>
+  <div class="what">MICRO-SAMPLING MINIMAL MACHINE · CHOP · SORT · DRIFT</div>
+  <p class="tag">SPÅN chops any sound into hundreds of tiny shavings and builds 90s/00s minimal techno out of them. It keeps changing a little all the time, so the loop never gets the chance to become a trap. You choose. The machine fiddles. It always lands on the one.</p>
   <div class="foot">
-    <div>VST3 · AU · STANDALONE<br>MACOS + WINDOWS</div>
+    <div>VST3 · AU · STANDALONE<br>MACOS</div>
     <b>MASKIN<span>HALLEN</span></b>
   </div>
 </section>
@@ -26,177 +26,165 @@
   <li><span>01</span>Welcome</li>
   <li><span>02</span>Install</li>
   <li><span>03</span>Your first minute</li>
-  <li><span>04</span>The source and the crucible</li>
-  <li><span>05</span>SMÄLTA: the cloud</li>
-  <li><span>06</span>GJUTFORMAR: bursts in time</li>
-  <li><span>07</span>ÄSSJAN: the forge</li>
-  <li><span>08</span>KLAVIATUR and MIDI</li>
-  <li><span>09</span>Presets</li>
-  <li><span>10</span>Troubleshooting</li>
+  <li><span>04</span>The Radio Seeker and the boxes</li>
+  <li><span>05</span>The eight lanes</li>
+  <li><span>06</span>The roll: DRIFT, NÄSTA, FRYS, TILLBAKA</li>
+  <li><span>07</span>Groove DNA</li>
+  <li><span>08</span>The half-step bass</li>
+  <li><span>09</span>BÅGEN: arrangement without arranging</li>
+  <li><span>10</span>GULD: always recording</li>
+  <li><span>11</span>Colour, the floor guarantee and SLINGAN</li>
+  <li><span>12</span>Presets and troubleshooting</li>
 </ol>
 
 <h2><span class="n">01</span>Welcome</h2>
-<p class="lead">MASUGN (Swedish for blast furnace) is a granular effect and instrument. It melts sound down and casts it again.</p>
+<p class="lead">SPÅN (Swedish for shavings, the curls of metal that come off a lathe) is an instrument for minimal techno that never closes the loop.</p>
+<p>Most producers do not get stuck on sounds. They get stuck in the eight-bar loop: tweaking the same pattern until the spark is gone. In minimal techno the drama is tiny: a percussion hit moving one sixteenth, a sound swapped for its sibling, a bass sliding half a step before the phrase turns. SPÅN does those small moves for you, all the time, while you pick what you like.</p>
 <ul>
-  <li><strong>The crucible</strong> (DEGELN) holds the last eight seconds of sound: your input, a file, or both.</li>
-  <li><strong>The cloud</strong> (SMÄLTA) plays grains from the crucible: from tiny 8 ms sparks to 1.5 second smears, with pitch, spread, scales and reverse.</li>
-  <li><strong>Three casting moulds</strong> (GJUTFORMAR) are euclidean rhythms. On every hit a burst is cast from the crucible, like a beat-repeat that grabs from now, a sixteenth ago or a whole bar ago.</li>
-  <li><strong>ETTAN</strong> brings every mould back to step one, so odd lengths like 7 against 5 always land.</li>
-  <li><strong>Remelt</strong> (OMSMÄLTNING) feeds the grains back into the crucible. It is level-controlled and cannot run away.</li>
-  <li><strong>KLAVIATUR</strong> turns it into an instrument: the cloud only plays while you hold keys, at their pitch.</li>
-  <li>Four MIDI gestures: freeze, melt, solidify and backwards. 30 presets in six groups.</li>
+  <li><strong>The Radio Seeker</strong> chops any audio into shavings of 5 to 400 ms and sorts them into five boxes by timbre: KLICK, TICK, RÖST, TON and BRUS.</li>
+  <li><strong>Eight lanes</strong>: a fixed anchor kick, a mono bass, and six lanes that play shavings.</li>
+  <li><strong>The roll</strong> never loops: every lane mutates a little at a time, remembers its old variants and sometimes returns to them.</li>
+  <li><strong>Groove DNA</strong>: swing and accent profiles from the 909, the MPC60, Perlon, microhouse, Romanian minimal and Detroit. Or extract your own from a loop.</li>
+  <li><strong>BÅGEN</strong> rides a long energy curve over 6 to 45 minutes and prefers taking things away to piling on.</li>
+  <li><strong>GULD</strong> records the last minutes all the time. Drag the magic moment straight into your DAW, as audio or MIDI.</li>
+  <li>A rhythm library of minimal archetypes plus musical rules, so random never sounds broken.</li>
 </ul>
 
 <div class="box">
   <b class="h">About the Swedish labels</b>
-  <p>MASUGN was built in Stockholm, so the controls have Swedish names. The words you will see:</p>
   <table>
     <thead><tr><th>On screen</th><th>English</th><th>On screen</th><th>English</th></tr></thead>
     <tbody>
-      <tr><td><span class="k">Ingång / Fil / Båda</span></td><td>Input / File / Both</td><td><span class="k">Ladda fil</span></td><td>Load file</td></tr>
-      <tr><td><span class="k">Frys</span></td><td>Freeze</td><td><span class="k">Klaviatur</span></td><td>Keyboard</td></tr>
-      <tr><td><span class="k">Smälta</span></td><td>Melt (the cloud)</td><td><span class="k">Gjutformar</span></td><td>Casting moulds</td></tr>
-      <tr><td><span class="k">Täthet</span></td><td>Density</td><td><span class="k">Storlek</span></td><td>Size</td></tr>
-      <tr><td><span class="k">Moln</span></td><td>Cloud (level)</td><td><span class="k">Tonhöjd</span></td><td>Pitch</td></tr>
-      <tr><td><span class="k">Spridning / Skala</span></td><td>Spread / Scale</td><td><span class="k">Baklänges</span></td><td>Reverse</td></tr>
-      <tr><td><span class="k">Steg / Slag / Vrid</span></td><td>Steps / Hits / Rotate</td><td><span class="k">Takt / Bakåt</span></td><td>Rate / How far back</td></tr>
-      <tr><td><span class="k">Längd / Ton / Korn</span></td><td>Length / Pitch / Grains</td><td><span class="k">Nivå</span></td><td>Level</td></tr>
-      <tr><td><span class="k">Ässjan</span></td><td>The forge</td><td><span class="k">Glöd</span></td><td>Glow (saturation)</td></tr>
-      <tr><td><span class="k">Rymd</span></td><td>Space (reverb)</td><td><span class="k">Omsmältning</span></td><td>Remelt (feedback)</td></tr>
-      <tr><td><span class="k">Skanna</span></td><td>Scan</td><td><span class="k">Ettan</span></td><td>The one (downbeat)</td></tr>
-      <tr><td><span class="k">Allt</span></td><td>Everything (randomise)</td><td><span class="k">Ut</span></td><td>Output</td></tr>
+      <tr><td><span class="k">Nästa</span></td><td>Next (new variant)</td><td><span class="k">Frys</span></td><td>Freeze</td></tr>
+      <tr><td><span class="k">Tillbaka</span></td><td>Back</td><td><span class="k">Nivå</span></td><td>Level</td></tr>
+      <tr><td><span class="k">Drift</span></td><td>Drift (how much it changes)</td><td><span class="k">Täthet</span></td><td>Density</td></tr>
+      <tr><td><span class="k">Färg</span></td><td>Colour (dark / bright)</td><td><span class="k">Tyst</span></td><td>Mute</td></tr>
+      <tr><td><span class="k">Lådor</span></td><td>Boxes</td><td><span class="k">Spöke</span></td><td>Ghost</td></tr>
+      <tr><td><span class="k">Röst / Ton / Brus / Luft</span></td><td>Voice / Tone / Noise / Air</td><td><span class="k">Sväng</span></td><td>Swing</td></tr>
+      <tr><td><span class="k">Båge</span></td><td>Arc (long-form arrangement)</td><td><span class="k">Ettan</span></td><td>The one (downbeat reset)</td></tr>
+      <tr><td><span class="k">Glid</span></td><td>Glide</td><td><span class="k">Ålder</span></td><td>Age (sampler colour)</td></tr>
+      <tr><td><span class="k">Skiva / Band</span></td><td>Vinyl / Tape</td><td><span class="k">Verkstad</span></td><td>Workshop (details)</td></tr>
+      <tr><td><span class="k">Steg / Längd / Baklänges</span></td><td>Steps / Length / Reverse</td><td><span class="k">Spridning</span></td><td>Spread (stereo)</td></tr>
+      <tr><td><span class="k">Guld / Återkalla</span></td><td>Gold / Recall</td><td><span class="k">Dra ut</span></td><td>Drag out</td></tr>
     </tbody>
   </table>
 </div>
 
 <h2><span class="n">02</span>Install</h2>
-<h3>Mac</h3>
 <ol class="steps">
-  <li>Download <strong>MASUGN-macOS.zip</strong> and double-click it. You get a folder called MASUGN.</li>
-  <li>Open Terminal and run <span class="k">bash ~/Downloads/MASUGN/installera.command</span>.</li>
-  <li><strong>Quit your DAW completely and start it again.</strong> A rescan is not enough when you update.</li>
-  <li>MASUGN is an audio effect that also accepts MIDI. Put it on any track.</li>
+  <li>Download <strong>SPAN-macOS.zip</strong> and double-click it. You get a folder called SPAN.</li>
+  <li>Open Terminal and run <span class="k">bash ~/Downloads/SPAN/installera.command</span>.</li>
+  <li><strong>Quit your DAW completely and start it again.</strong></li>
+  <li>SPÅN is an instrument. In Bitwig it appears as <strong>SPAN</strong> among the instruments. It needs macOS 11 or newer, Intel or Apple Silicon.</li>
 </ol>
-<h3>Windows</h3>
-<ol class="steps">
-  <li>Download <strong>MASUGN-Windows.zip</strong>, right-click it and choose <strong>Extract all</strong>.</li>
-  <li>Double-click <span class="k">installera.bat</span> in the folder and answer Yes. VST3 plug-ins live in a system folder.</li>
-  <li>Restart your DAW and look for MASUGN among the effects.</li>
-</ol>
-<div class="box">
-  <b class="h">This MASUGN replaces the old one</b>
-  <p>Version 3 is a new machine. The old MASUGN synth is replaced when you install, and old projects that used it will not find it. Bounce old sounds to audio first if you want to keep them.</p>
-</div>
 
 <h2><span class="n">03</span>Your first minute</h2>
 <ol class="steps">
-  <li>Put MASUGN on a drum track and press play.</li>
-  <li>Open the preset menu at the top left and choose <strong>GJUT › Beat-repeat 1/8</strong>.</li>
-  <li>Turn <span class="k">MIX</span>. Left is only the original, right is only the furnace.</li>
-  <li>Click <span class="k">FRYS</span>. The crucible stops, and the cloud keeps playing what was in it.</li>
-  <li>Click <span class="k">ALLT</span> for a completely new random setting. Your output level and source are kept.</li>
+  <li>Put SPÅN on an instrument track and press play in your DAW. It starts and stops with the transport and follows its tempo.</li>
+  <li>It plays straight away from its built-in raw material: synthesised voices, clicks, metallic ticks, tones and noise.</li>
+  <li>Press <strong>NÄSTA</strong>. Everything gets a new variant with the same feel. Press it until something grabs you.</li>
+  <li>Press <strong>FRYS</strong> on the lanes you love. They stay exactly as they are. Press NÄSTA again: the rest gets new variants that inherit the feel of what you froze (ARV).</li>
+  <li>Drag a folder of your own sounds anywhere into the window. Your shavings replace the factory ones box by box.</li>
+  <li>When something sounds magic, press <strong>GULD</strong> and drag <strong>DRA UT WAV</strong> into your arrangement.</li>
 </ol>
-<p>The big furnace in the middle shows it all: the crucible (or the file) as a glowing ring, the grains as embers, and the moulds as rings that light up on their hits.</p>
 
-<h2><span class="n">04</span>The source and the crucible</h2>
+<h2><span class="n">04</span>The Radio Seeker and the boxes</h2>
+<p>Drop files, a folder or a whole library at once (wav, aiff, flac, mp3, ogg). Folders are read recursively, up to 4000 files. SPÅN chops up to 12 of them straight away in the background; the rest wait in the library.</p>
+<p>Every shaving is analysed locally (no online service, no API key) for length, attack, brightness, noisiness and pitch, and sorted:</p>
 <table>
-  <thead><tr><th>Source</th><th>What is melted</th></tr></thead>
+  <thead><tr><th>Box</th><th>What ends up there</th></tr></thead>
   <tbody>
-    <tr><td><span class="k">INGÅNG</span></td><td>the audio coming into the effect</td></tr>
-    <tr><td><span class="k">FIL</span></td><td>a sound file. Works on an empty track. The read head stands at <span class="k">POSITION</span> and walks with <span class="k">SKANNA</span></td></tr>
-    <tr><td><span class="k">BÅDA</span></td><td>the file plays into the crucible together with the input</td></tr>
+    <tr><td><span class="k">KLICK</span></td><td>Short, hard, mid-range hits: rims, wood, clicks.</td></tr>
+    <tr><td><span class="k">TICK</span></td><td>Short and metallic or bright: hats, shakers.</td></tr>
+    <tr><td><span class="k">RÖST</span></td><td>Voiced sound with formants: syllables, phonemes.</td></tr>
+    <tr><td><span class="k">TON</span></td><td>Clear pitch: stabs, plucks, bells. Pitched into your key.</td></tr>
+    <tr><td><span class="k">BRUS</span></td><td>Air, tails, textures, vinyl.</td></tr>
+    <tr><td><span class="k">SPÖKE</span></td><td>Ghosts: cut from SPÅN's own output (or VENTIL's) every eight seconds.</td></tr>
   </tbody>
 </table>
+<p>Each box is sorted from dark to bright, so a shaving's neighbours are its siblings. When the roll swaps a shaving it picks a sibling, so the feel stays.</p>
+<p><strong>RADIO</strong> turns the dial for you: every 4, 8, 16 or 32 bars it picks a new file from your library, chops it and fades a quarter of each box over to the new material, like scanning a radio. <strong>FABRIK</strong> brings back the factory material, <strong>RENSA</strong> empties the library.</p>
+
+<h2><span class="n">05</span>The eight lanes</h2>
+<table>
+  <thead><tr><th>Lane</th><th>Role</th><th>Mutates?</th></tr></thead>
+  <tbody>
+    <tr><td><span class="k">KICK</span></td><td>The anchor. Synthetic 909/Perlon-style kick: TON, LÄNGD, KLICK and DRIV.</td><td>Never</td></tr>
+    <tr><td><span class="k">BAS</span></td><td>Mono sub with the half-step glide.</td><td>Carefully</td></tr>
+    <tr><td><span class="k">KLICK, TICK, RÖST, TON</span></td><td>Shavings from their boxes.</td><td>Yes</td></tr>
+    <tr><td><span class="k">LUFT</span></td><td>Air and texture.</td><td>Slowly</td></tr>
+    <tr><td><span class="k">SPÖKE</span></td><td>Your own output, often backwards and low.</td><td>Yes</td></tr>
+  </tbody>
+</table>
+<p>Each strip has four knobs: <strong>NIVÅ</strong> (level), <strong>DRIFT</strong>, <strong>TÄTHET</strong> (density) and <strong>FÄRG</strong> (dark to bright). Click the lane name to open its <strong>VERKSTAD</strong> (workshop): STEG (0 = AUTO from the rhythm library, 3–32 for your own polymeter), TON (transpose), LÄNGD (gate), BAKLÄNGES (reverse chance), SPRIDNING (stereo spread), ÅLDER (sampler colour per lane), LÅDA (which box the lane plays) and TYST (mute).</p>
+<p>The strip shows the roll moving past a fixed playhead: you can literally see that it never repeats the same way.</p>
+
+<h2><span class="n">06</span>The roll</h2>
+<p>There is no pattern length and no loop end. Each lane is a roll that plays forward in time.</p>
 <ul>
-  <li><strong>LADDA FIL</strong> (load file), or drag a file anywhere onto the window. WAV, AIFF, FLAC and more (MP3 on Mac too), up to three minutes. Quiet files are brought up to a good level.</li>
-  <li>The file path is saved with your project and loaded again when you open it. If you move the file, load it again.</li>
-  <li><strong>FRYS</strong> stops writing to the crucible. Everything you hear from then on is made from those eight frozen seconds.</li>
+  <li><strong>DRIFT</strong>: how much the lane may change. 0 = stands still. Around 35 % = roughly one small change per eight bars. 100 % = something every bar.</li>
+  <li>The changes are small and musical: move a hit one sixteenth, swap a shaving for a sibling, toggle a ghost note, add or remove a single hit, open or close the filter a little, change a pitch, or return to an old variant.</li>
+  <li>Every change is checked against <strong>rules for the role</strong> (no machine-gun clicks, the bass avoids the kick, hats keep their offbeats…). If a change would sound broken, it is thrown away.</li>
+  <li><strong>Memory</strong>: each lane remembers its last 16 variants and sometimes goes back. That is what makes it feel composed rather than random.</li>
+  <li><strong>Deterministic</strong>: all randomness is seeded by the bar number. Play from the same position and it sounds the same, so you can still arrange on top in your DAW.</li>
+  <li><strong>ETTAN</strong>: skewed polymeter lanes (7, 9, 11…) reset every 4, 8 or 16 bars, so everything lands on the one.</li>
+</ul>
+<h3>NÄSTA · FRYS · TILLBAKA · ARV</h3>
+<ul>
+  <li><strong>NÄSTA</strong> (big button): a new variant of everything with the same key, groove DNA and colour. Each lane also has its own NÄSTA.</li>
+  <li><strong>FRYS</strong>: locks a lane exactly as it is; DRIFT stops until you release it.</li>
+  <li><strong>ARV</strong> (inheritance): with any lane frozen, NÄSTA makes new variants that grow out of the current ones instead of starting over. Freeze a lane and press its own NÄSTA for the same effect on just that lane.</li>
+  <li><strong>TILLBAKA</strong>: steps back through the last 16 variants. Nothing is lost.</li>
 </ul>
 
-<h2><span class="n">05</span>SMÄLTA: the cloud</h2>
+<h2><span class="n">07</span>Groove DNA</h2>
+<p>Each profile is micro-timing per sixteenth, accents and ghost-note probability.</p>
 <table>
-  <thead><tr><th>Control</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td><span class="k">TÄTHET</span></td><td>grains per second, 0 to 80</td></tr>
-    <tr><td><span class="k">STORLEK</span></td><td>length of each grain, 8 ms to 1.5 s</td></tr>
-    <tr><td><span class="k">POSITION</span></td><td>how far back in the crucible grains are taken from. With FIL: where in the file</td></tr>
-    <tr><td><span class="k">JITTER</span></td><td>randomises where each grain is taken from</td></tr>
-    <tr><td><span class="k">MOLN</span></td><td>level of the cloud. At zero only the moulds play</td></tr>
-    <tr><td><span class="k">TONHÖJD</span></td><td>pitch of the whole cloud, ±24 semitones</td></tr>
-    <tr><td><span class="k">SPRIDNING</span></td><td>random pitch per grain. <span class="k">SKALA</span> locks it: FRI (free), OKTAVER, KVINTER, MOLL (minor) or MOLL PENTA</td></tr>
-    <tr><td><span class="k">BAKLÄNGES</span></td><td>how many grains play backwards</td></tr>
-    <tr><td><span class="k">STEREO</span></td><td>how wide the grains are spread</td></tr>
+    <tr><td><span class="k">909 RAK</span></td><td>Machine straight.</td><td><span class="k">909 SHUFFLE</span></td><td>Classic 909 shuffle.</td></tr>
+    <tr><td><span class="k">MPC SLAPP</span></td><td>Loose MPC60 feel.</td><td><span class="k">PERLON GUNG</span></td><td>Drunk, hits hanging behind.</td></tr>
+    <tr><td><span class="k">MIKROHUS</span></td><td>Tight with drag on the hats.</td><td><span class="k">ROMINIMAL</span></td><td>Long, hypnotic, leaning forward.</td></tr>
+    <tr><td><span class="k">DETROIT</span></td><td>Heavy on 2 and 4.</td><td><span class="k">EGEN</span></td><td>Your own, extracted from a loop.</td></tr>
   </tbody>
 </table>
-<p><strong>FORM</strong> is the shape of each grain: MJUK (soft, clouds), HÅRD (hard, clear pieces), SLAG (hit: fast attack, long tail) and BAKÅT (backwards: slow attack, sudden end). More grains on top of each other are each made quieter, so the cloud keeps its level when you turn density and size up.</p>
+<p><strong>SVÄNG</strong> blends from straight (0) to full DNA (100 %) and a bit beyond (120 %). For <strong>EGEN</strong>, press EGEN… or drop a drum loop on the groove selector. SPÅN assumes the loop is whole bars in your current tempo.</p>
 
-<h2><span class="n">06</span>GJUTFORMAR: bursts in time</h2>
-<p class="lead">Three moulds, each a euclidean rhythm locked to your DAW's tempo. On every hit, a burst is cast from the crucible.</p>
+<h2><span class="n">08</span>The half-step bass</h2>
+<p>The bass plays short rolling figures in the key and scale you choose (TONART, SKALA). <strong>GLID</strong> is the chance that, in the last bar of a phrase of 8, 16 or 32 bars, the bass slides half a step up or down and returns on the one. It is the tiny drama that replaces the drop. Hold a MIDI note to change key live.</p>
+
+<h2><span class="n">09</span>BÅGEN</h2>
+<p>This solves “I have a loop but no track”. <strong>BÅGE</strong> at 0 is a static jam. Turned up, SPÅN rides a long curve over <strong>6, 10, 20 or 45 minutes</strong> (45 = all-night mode): intro, build, peak, breakdown, return, outro.</p>
 <ul>
-  <li><strong>FORM 1–3</strong> selects which mould you edit. <strong>PÅ</strong> (on) turns it on or off.</li>
-  <li><strong>STEG, SLAG, VRID:</strong> steps, hits and rotation. 16 steps and 4 hits are four even hits; 7 steps and 3 hits is a limp.</li>
-  <li><strong>TAKT:</strong> 1/4, 1/8, 1/16, 1/16T or 1/32.</li>
-  <li><strong>BAKÅT:</strong> where in the crucible the burst comes from: NU (now), 1/16, 1/8, 1/4 or 1/2 ago, one bar ago, or <em>slump</em> (random per hit).</li>
-  <li><strong>LÄNGD</strong> (length of the burst in steps), <strong>TON</strong> (pitch, ±24), <strong>KORN</strong> (1–8 quick repeats of the same piece, a roll), <strong>BAKLÄNGES</strong> (chance to play backwards) and <strong>NIVÅ</strong> (level).</li>
-  <li><strong>ETTAN</strong>: every 1, 2, 4 or 8 bars all moulds restart on step one, however long or skewed they are.</li>
+  <li>The curve controls how many lanes play, how open the filters are and how much drift is allowed.</li>
+  <li><strong>LUCKA</strong> (gaps): minimal is about taking away, so the arc silences a lane for 4–16 bars rather than adding layers.</li>
+  <li>It follows your DAW's position: the same place in the song always sounds the same.</li>
 </ul>
-<div class="box">
-  <b class="h">Skewed, but it always lands</b>
-  <p>Give the moulds different lengths, for example 16, 7 and 5. They drift against each other like polyrhythms, but with ETTAN on every 4 bars, they all hit step one together at the start of every phrase.</p>
-</div>
-<p>The moulds play when the DAW is playing. In the standalone app they run on their own at 120 BPM.</p>
 
-<h2><span class="n">07</span>ÄSSJAN: the forge</h2>
-<table>
-  <thead><tr><th>Control</th><th>What it does</th></tr></thead>
-  <tbody>
-    <tr><td><span class="k">GLÖD</span></td><td>warm saturation</td></tr>
-    <tr><td><span class="k">FILTER</span></td><td>left darker, right thinner, middle off</td></tr>
-    <tr><td><span class="k">RYMD</span></td><td>a dense reverb</td></tr>
-    <tr><td><span class="k">OMSMÄLTNING</span></td><td>remelt: grains go back into the crucible and are melted again. Low is a soft echo of the cloud, high is an endless, slowly changing drone. It has its own level control and cannot run away</td></tr>
-    <tr><td><span class="k">SKANNA</span></td><td>with FIL: the read head walks through the file, forwards or backwards, up to normal speed. Centre is still</td></tr>
-    <tr><td><span class="k">DÉJÀ VU</span></td><td>locks the randomness of the moulds into a loop as long as the ETTAN period. High means the same variation comes back every time; low means it changes</td></tr>
-    <tr><td><span class="k">KAOS</span></td><td>hits drop out, bursts jump to other places. The one stays</td></tr>
-  </tbody>
-</table>
-<p><strong>MIX</strong> blends the original and the furnace. <strong>UT</strong> is the output level, from −24 to +12 dB. A safety limiter keeps the output from clipping.</p>
-
-<h2><span class="n">08</span>KLAVIATUR and MIDI</h2>
-<p>Turn on <strong>KLAVIATUR</strong> and the cloud only plays while you hold keys, at their pitch. Hold a chord and every grain picks one of the held notes. C3 (MIDI note 60) is the original pitch. How hard you hit sets the level.</p>
-<p>In Bitwig, put MASUGN on an instrument track with a file loaded, or route notes to it on an audio track. In other DAWs, use the DAW's way of sending MIDI to an effect.</p>
-<p>Four gestures work all the time, with or without KLAVIATUR:</p>
-<table>
-  <thead><tr><th>Key</th><th>Gesture</th></tr></thead>
-  <tbody>
-    <tr><td><span class="k">C0</span> (24)</td><td>FRYS: freeze as long as you hold</td></tr>
-    <tr><td><span class="k">C#0</span> (25)</td><td>SMÄLT: the cloud gets three times denser</td></tr>
-    <tr><td><span class="k">D0</span> (26)</td><td>STELNA: solidify. No new grains, only the tail rings out</td></tr>
-    <tr><td><span class="k">D#0</span> (27)</td><td>BAKÅT: every new grain plays backwards</td></tr>
-  </tbody>
-</table>
-<p>Keys from C1 (36) and up are the keyboard. Every parameter can be automated.</p>
-
-<h2><span class="n">09</span>Presets</h2>
-<table>
-  <thead><tr><th>Group</th><th>Character</th><th>Presets</th></tr></thead>
-  <tbody>
-    <tr><td><span class="k">SMÄLT</span></td><td>clouds and pads</td><td>Smältugnen, Varm dimma, Oktavmoln, Kvinter i ugnen, Mollregn, Sakta lava</td></tr>
-    <tr><td><span class="k">GJUT</span></td><td>beat-repeat in time</td><td>Beat-repeat 1/8, Stammande rullar, Takten innan, Fem mot sju, Triolsmide, Baklänges gjutning</td></tr>
-    <tr><td><span class="k">STELNA</span></td><td>frozen moments, endless tones</td><td>Fryst ögonblick, Is i degeln, Omsmältningen, Evig klang, Svävande dub</td></tr>
-    <tr><td><span class="k">SLAGG</span></td><td>dirty and broken</td><td>Slaggskrot, Gnistregn, Trasig kassett, Kaos landar, Krossverket</td></tr>
-    <tr><td><span class="k">KLAVIATUR</span></td><td>play with the keys</td><td>Spelbar matta, Kornklocka, Oktavkör, Gjuten arpeggio</td></tr>
-    <tr><td><span class="k">LÅT</span></td><td>a whole song as a file</td><td>Skanna låten, Remix i takt, Låten baklänges, Stillastående låt</td></tr>
-  </tbody>
-</table>
-<p>Choosing a preset keeps your source and your output level, so a loaded file stays loaded.</p>
-
-<h2><span class="n">10</span>Troubleshooting</h2>
+<h2><span class="n">10</span>GULD</h2>
+<p>SPÅN records its own output all the time (5, 10 or 20 minutes; the length is set in the parameter list and takes effect when the plugin restarts).</p>
 <ul>
-  <li><strong>No sound with KLAVIATUR on:</strong> it only plays while keys are held. Check that notes reach the plug-in.</li>
-  <li><strong>No sound with FIL:</strong> load a file first. The info line at the bottom shows the file and its length.</li>
-  <li><strong>The moulds do not play:</strong> they need the transport running. Check that at least one has <span class="k">PÅ</span> lit and <span class="k">NIVÅ</span> up.</li>
-  <li><strong>The DAW shows the old version:</strong> quit the DAW completely and start it again.</li>
-  <li><strong>Mac says the plug-in is damaged:</strong> run the install script again; it clears the download flag.</li>
+  <li>The last 32 bars are selected automatically. Drag across the waveform to choose another region; double-click to go back to automatic.</li>
+  <li><strong>GULD</strong> sets a bookmark now. It also saves the state of the roll.</li>
+  <li><strong>ÅTERKALLA</strong> recalls the bookmark in the selection, so you can keep playing from exactly that moment.</li>
+  <li><strong>DRA UT WAV / DRA UT MIDI</strong>: drag the button into your DAW. Click instead to save into Music/Phunkshunz/SPÅN GULD. MIDI has one track per lane, so you can rebuild the moment with other instruments such as BETONG or KOLV.</li>
+</ul>
+
+<h2><span class="n">11</span>Colour, the floor guarantee and SLINGAN</h2>
+<ul>
+  <li><strong>ÅLDER</strong>: NY (clean), S950 (12-bit, soft aliasing), SP-1200 (12-bit at 26 kHz, gritty), MPC60 (warm, slightly compressed). Global, or per lane in the workshop.</li>
+  <li><strong>SKIVA</strong>: vinyl crackle and gentle wow. <strong>BAND</strong>: tape saturation on the sum.</li>
+  <li><strong>Floor guarantee</strong> (always on): kick and bass stay in phase and the bass ducks for the kick; everything below 120 Hz is mono; a soft limiter keeps peaks below −0.3 dBFS; and <strong>the Listener</strong> lowers the least important hit when more than two lanes crowd the same frequency band.</li>
+  <li><strong>SLINGAN</strong>: put VENTIL (the sibling effect) after SPÅN and its output can come back as ghosts. Choose EGET (own output), VENTIL or BÅDA (both) and a channel 1–4 matching VENTIL. If it cannot connect, press HÄMTA VENTIL after saving in VENTIL.</li>
+</ul>
+
+<h2><span class="n">12</span>Presets and troubleshooting</h2>
+<p>64 presets in eight groups: PERLON, PLAYHOUSE, KOMPAKT, TRAPEZ, MINUS, ROMINIMAL, DUB and MASKINHALLEN. A preset sets the parameters and generates fresh patterns in its spirit. It never touches your own sound library. The last two in every group run BÅGEN; the very last uses the 45-minute arc.</p>
+<h3>Troubleshooting</h3>
+<ul>
+  <li><strong>No sound:</strong> press play in your DAW. SPÅN follows the transport.</li>
+  <li><strong>macOS says the plugin is damaged:</strong> run the installer again; it removes the quarantine flag.</li>
+  <li><strong>My files sound different every time I open the project:</strong> SPÅN re-chops the first 12 library files in the same order when it loads, so shavings come back the same as long as the files are still there.</li>
+  <li><strong>Too busy:</strong> lower TÄTHET on TICK and KLICK, or raise BÅGE so lanes get to rest.</li>
 </ul>
 
 </body>

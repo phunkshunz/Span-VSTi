@@ -1,517 +1,874 @@
 #pragma once
 
-#include <juce_audio_basics/juce_audio_basics.h>
-#include <array>
-#include <atomic>
-#include <cmath>
-#include <memory>
-#include <vector>
-#include "Params.h"
+// SPÅN – ljudmotorn: schemaläggning i takt, KICK, BAS, spånspåren,
+// golvgaranti, Bågen, Lyssnaren och GULD. Allt i ljudtråden: inga lås,
+// inga allokeringar efter prepare().
 
-// MASUGNs motor.
-//
-// DEGELN: en stereobuffert på 8 sekunder som hela tiden fylls med det som ska smältas
-// (ingången, eller ingången plus filen i läget BÅDA). FRYS slutar fylla den.
-// KORN: små bitar ur degeln (eller ur filen) med fönster, tonhöjd, riktning och stereo.
-// MOLNET: korn i jämn ström med lite slump. GJUTFORMARNA: euklidiska ringar som gjuter skurar i takt.
-namespace mu
-{
-namespace midi
-{
-constexpr int Frys = 24;    // C0  FRYS så länge tangenten hålls
-constexpr int Smalt = 25;   // C#0 SMÄLT: tätare, vildare moln
-constexpr int Stelna = 26;  // D0  STELNA: inga nya korn, bara svansen
-constexpr int Bakat = 27;   // D#0 BAKÅT: alla nya korn baklänges
-}
+#include <juce_core/juce_core.h>
+#include "Roll.h"
+#include "Guld.h"
 
-struct MidiEv { int offset; int note; float vel; bool on; };
-
-struct FormPatch
+namespace sp
 {
-    bool on = false;
-    int steps = 16, hits = 4, rot = 0, rate = 2, back = 2, korn = 1;
-    float langd = 0.8f, ton = 0.0f, bakl = 0.0f, niva = 0.8f;
+using namespace mh;
+
+// ------------------------------------------------------------ parametrar
+struct LaneParams
+{
+    float niva = 0.7f, drift = 0.3f, tathet = 0.5f, farg = 0.0f;
+    bool frys = false, tyst = false;
+    int steg = 0;            // 0 = auto
+    float ton = 0.0f, langd = 1.0f, bakl = 0.0f, pan = 0.3f;
+    int age = -1;            // -1 = global
+    int lada = -1;           // -1 = auto
 };
 
-struct Patch
+struct EngineParams
 {
-    int source = 0;
-    bool frys = false, klav = false;
-    float omsmalt = 0.0f, skanna = 0.0f;
-    float tathet = 12.0f, storlekMs = 120.0f, position = 0.15f, jitter = 0.2f;
-    float tonhojd = 0.0f, spridning = 0.0f, baklanges = 0.0f, stereo = 0.5f, moln = 0.7f;
-    int skala = 0, form = 0;
-    std::array<FormPatch, kForms> forms;
-    int ettanBars = 4;
-    float dejavu = 0.8f, kaos = 0.15f;
-    float glod = 0.2f, filter = 0.0f, rymd = 0.25f, mix = 0.6f, outGain = 1.0f;
+    int key = 9, scale = 0, dna = 3;
+    float svang = 0.7f, bage = 0.0f;
+    int bageMinutes = 10, ettanBars = 8, age = 1;
+    float skiva = 0.15f, band = 0.25f, glid = 0.35f, out = 1.0f;
+    bool followMidi = true;
+    float kTon = 50.0f, kLangd = 0.32f, kKlick = 0.35f, kDriv = 0.3f;
+    LaneParams lane[kLanes];
 };
 
-// Filen att smälta (läses in på en bakgrundstråd, byts sedan in)
-struct FileData
+inline int snapToScale (int semis, int scale)
 {
-    juce::AudioBuffer<float> buf;
-    double sampleRate = 48000.0;
-    juce::String name, path;
-    std::vector<float> peaks; // för vågformen i fönstret
-};
-
-inline uint32_t hash32 (uint32_t x)
-{
-    x ^= x >> 16; x *= 0x7feb352dU;
-    x ^= x >> 15; x *= 0x846ca68bU;
-    x ^= x >> 16;
-    return x;
-}
-inline float rnd (uint32_t a, uint32_t b, uint32_t c, uint32_t d = 0)
-{
-    const uint32_t h = hash32 (a * 0x9E3779B9U ^ hash32 (b * 0x85EBCA6BU ^ hash32 (c * 0xC2B2AE35U ^ hash32 (d + 0x27d4eb2fU))));
-    return (float) (h & 0xffffff) / (float) 0x1000000;
-}
-inline int64_t floorDiv (int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
-inline int64_t imod (int64_t a, int64_t b) { const int64_t m = a % b; return m < 0 ? m + b : m; }
-inline bool euclid (int p, int steps, int hits, int rot)
-{
-    if (hits <= 0 || steps <= 0) return false;
-    const int q = (int) imod ((int64_t) p - rot, steps);
-    return ((int64_t) q * hits) % steps < hits;
-}
-
-// Tonhöjd i skalan för spridning: FRI, OKTAVER, KVINTER, MOLL, MOLL PENTA
-inline float quantize (float semis, int scale)
-{
-    if (scale == 0) return semis;
-    static const std::vector<int> sc[] = { {}, { 0 }, { 0, 7 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 3, 5, 7, 10 } };
-    const auto& s = sc[std::clamp (scale, 0, 4)];
-    const int r = (int) std::lround (semis);
-    const int oct = (int) floorDiv (r, 12), in = (int) imod (r, 12);
+    static const std::vector<std::vector<int>> scales = {
+        { 0, 2, 3, 5, 7, 8, 10 },   // MOLL
+        { 0, 2, 3, 5, 7, 9, 10 },   // DORISK
+        { 0, 1, 3, 5, 7, 8, 10 },   // FRYGISK
+        { 0, 3, 5, 7, 10 },         // MOLLPENTA
+        { 0, 7 },                   // KVINT
+    };
+    const auto& s = scales[(size_t) std::clamp (scale, 0, 4)];
+    const int oct = (int) std::floor (semis / 12.0);
+    const int r = semis - oct * 12;
     int best = s[0], bd = 99;
-    for (int v : s) { const int d = std::abs (v - in); if (d < bd) { bd = d; best = v; } }
-    if (12 - in < bd) best = 12; // närmare nästa oktav
-    return (float) (oct * 12 + best);
+    for (int d : s) { const int dd = std::abs (d - r); if (dd < bd) { bd = dd; best = d; } }
+    if (12 - r < bd) best = 12;   // närmare nästa oktav
+    return oct * 12 + best;
 }
+
+// Bågen: energi 0..1 över tid (intro, topp, break, tillbaka, outro).
+inline float arcCurve (float x)
+{
+    x = x - std::floor (x);
+    struct P { float x, y; };
+    static const P pts[] = { { 0.0f, 0.22f }, { 0.12f, 0.5f }, { 0.28f, 0.82f }, { 0.4f, 0.68f }, { 0.55f, 0.95f },
+                             { 0.7f, 1.0f }, { 0.76f, 0.35f }, { 0.84f, 0.55f }, { 0.9f, 0.98f }, { 0.97f, 0.5f }, { 1.0f, 0.22f } };
+    for (int i = 0; i < 10; ++i)
+        if (x <= pts[i + 1].x)
+        {
+            const float t = (x - pts[i].x) / (pts[i + 1].x - pts[i].x);
+            const float s = 0.5f - 0.5f * std::cos (t * kPi);
+            return lerpf (pts[i].y, pts[i + 1].y, s);
+        }
+    return 0.22f;
+}
+
+// I vilken ordning spåren kommer in när energin stiger (KICK alltid först).
+inline int lanePriority (int lane)
+{
+    static const int prio[kLanes] = { 0, 2, 3, 1, 5, 6, 4, 7 };   // KICK, TICK, BAS, KLICK, LUFT, RÖST, TON, SPÖKE
+    return prio[lane];
+}
+inline int laneBand (int lane)
+{
+    static const int band[kLanes] = { 0, 0, 1, 2, 1, 1, 2, 1 };
+    return band[lane];
+}
+
+// ------------------------------------------------------------ KICK
+struct Kick
+{
+    float sr = 48000, t = 1e9f, vel = 0, ph = 0;
+    Rng nz { 909 };
+    OnePole clickHp;
+    float env = 0, pA = 0, pB = 0, cl = 0, amp = 0;
+    float kA = 0, kB = 0, kC = 0, kAtt = 0;
+    void prepare (float s)
+    {
+        sr = s; clickHp.setCutoff (1800.0f, s);
+        kA = std::exp (-1.0f / (0.011f * s)); kB = std::exp (-1.0f / (0.045f * s)); kC = std::exp (-1.0f / (0.0025f * s));
+        kAtt = 1.0f / (0.0006f * s);
+    }
+    void trigger (float v) { t = 0; vel = v; ph = 0; pA = 1; pB = 1; cl = 1; amp = 1; env = 0; }
+    float tick (float freq, float len, float click, float drive)
+    {
+        if (t > 3.0f) { env = 0; return 0.0f; }
+        const float f = freq * (1.0f + 3.2f * pA + 0.6f * pB);
+        pA *= kA; pB *= kB; cl *= kC;
+        ph += f / sr; if (ph >= 1.0f) ph -= 1.0f;
+        if ((((int) (t * sr)) & 31) == 0) decay = std::exp (-1.0f / ((0.06f + len * 0.5f) * sr));
+        amp *= decay;
+        env = amp * std::min (1.0f, t * sr * kAtt);
+        float v = fastSin (ph) * env;
+        v += clickHp.hp (nz.bi()) * click * 0.6f * cl;
+        v = tanhFast (v * (1.0f + 2.5f * drive)) / (1.0f + 0.9f * drive);
+        t += 1.0f / sr;
+        return v * vel;
+    }
+    float decay = 0.9999f;
+    // sinus för fas 0..1 (parabelapproximation, tillräcklig för en kick)
+    static float fastSin (float p)
+    {
+        float x = p < 0.5f ? p : p - 1.0f;      // -0.5..0.5
+        x *= kTwoPi;
+        const float y = 1.27323954f * x - 0.405284735f * x * std::fabs (x);
+        return 0.225f * (y * std::fabs (y) - y) + y;
+    }
+};
+
+// ------------------------------------------------------------ BAS
+struct Bass
+{
+    float sr = 48000;
+    float freq = 55, targetFreq = 55, glideCoef = 0;
+    float ph = 0, env = 0, vel = 0;
+    int gate = 0;
+    bool on = false;
+    float bend = 0, bendTarget = 0;
+    unsigned ctr = 0;
+    float bendRatio = 1.0f;
+    Svf filt;
+    void prepare (float s) { sr = s; glideCoef = 1.0f - std::exp (-1.0f / (0.03f * s)); filt.set (400.0f, 0.9f, s); }
+    void noteOn (float midi, float v, int gateSamples)
+    {
+        targetFreq = midiToHz (midi);
+        if (! on || env < 0.02f) freq = targetFreq;
+        vel = v; gate = gateSamples; on = true;
+    }
+    float tick (float farg, float drive)
+    {
+        if (! on && env < 1.0e-5f) return 0.0f;
+        freq += glideCoef * (targetFreq - freq);
+        bend += (bendTarget - bend) * (std::fabs (bendTarget) > 0.01f ? 1.0f / (0.6f * sr) : 1.0f / (0.04f * sr));
+        if ((ctr & 15) == 0) bendRatio = semiToRatio (bend);
+        const float f = freq * bendRatio;
+        ph += f / sr; if (ph >= 1.0f) ph -= 1.0f;
+        if (gate > 0) { --gate; env += (1.0f - env) * 0.02f; }
+        else { on = false; env *= 0.9992f; }
+        const float sine = std::sin (kTwoPi * ph);
+        const float tri = 4.0f * std::fabs (ph - 0.5f) - 1.0f;
+        const float bright = clampf (0.5f + 0.5f * farg, 0, 1);
+        float v = lerpf (sine, tri, bright * 0.6f);
+        if ((++ctr & 15) == 0) filt.set (120.0f + 1600.0f * bright * bright + 600.0f * env * bright, 0.9f, sr);
+        v = filt.lp (v + tanhFast (v * 3.0f) * 0.25f * bright);
+        v = tanhFast (v * (1.0f + drive)) / (1.0f + 0.3f * drive);
+        return v * env * vel;
+    }
+};
+
+// ------------------------------------------------------------ spånröst
+struct Voice
+{
+    const Span* s = nullptr;
+    double pos = 0, inc = 1;
+    float gain = 0, pl = 0.7f, pr = 0.7f;
+    int gate = 0, fade = 0, age = 0;
+    bool rev = false, active = false, dying = false;
+    void start (const Span* sp, double rate, float g, float pan, int gateSamples, bool reverse)
+    {
+        s = sp; inc = rate; gain = g; rev = reverse;
+        pos = reverse ? (double) sp->length() - 1.0 : 0.0;
+        gate = gateSamples; fade = 0; age = 0; active = true; dying = false;
+        pl = std::cos (pan * kPi * 0.5f); pr = std::sin (pan * kPi * 0.5f);
+    }
+    void kill() { if (active) { dying = true; fade = 96; } }
+    void render (float* L, float* R, int n)
+    {
+        if (! active) return;
+        const int len = s->length();
+        const float* sl = s->l.data(); const float* sr = s->r.data();
+        for (int i = 0; i < n; ++i)
+        {
+            const int i0 = (int) pos;
+            if (i0 < 0 || i0 >= len - 1) { active = false; return; }
+            const float f = (float) (pos - i0);
+            float a = sl[i0] + (sl[i0 + 1] - sl[i0]) * f;
+            float b = sr[i0] + (sr[i0 + 1] - sr[i0]) * f;
+            float g = gain;
+            if (dying) { g *= (float) fade / 96.0f; if (--fade <= 0) { active = false; return; } }
+            else if (gate > 0) { if (--gate == 0) { dying = true; fade = 96; } }
+            if (age < 32) g *= (float) age / 32.0f;
+            ++age;
+            L[i] += a * g * pl; R[i] += b * g * pr;
+            pos += rev ? -inc : inc;
+        }
+    }
+};
+
+// ------------------------------------------------------------ vy för GUI
+struct View
+{
+    Pattern cur[kLanes];
+    float stepPos[kLanes] {};    // var spelhuvudet står i mönstret (steg, med decimaler)
+    float level[kLanes] {};      // nivåmätare
+    float laneGain[kLanes] {};   // Bågen/LUCKA-gain 0..1
+    float hitFlash[kLanes] {};
+    float energy = 1, sixteenth = 0;
+    int64_t bar = 0;
+    int history = 0;
+    int bankCount[kAllBoxes] {};
+    bool playing = false;
+};
+
+struct SavedLane { Pattern base; uint32_t seed = 1; int64_t baseBar = 0; };
+struct SavedRoll { SavedLane lane[kLanes]; uint32_t masterSeed = 1; };
+
+// ------------------------------------------------------------ kommandon
+enum class Cmd { NextAll, NextLane, Back, Bookmark, Recall, Load };
+struct Command { Cmd type; int lane = 0; uint32_t seed = 0; int index = 0; };
 
 class Engine
 {
 public:
-    static constexpr int kGrains = 96;
+    static constexpr int kChunk = 256;
+    static constexpr int kVoices = 6;
+    static constexpr int kMaxBookmarks = 32;
 
-    // GUI läser dessa
-    struct GrainView { float pos; float age; float amp; bool fromFile; };
-    std::array<std::atomic<float>, kGrains> gvPos {}, gvAge {}, gvAmp {};
-    std::array<std::atomic<bool>, kGrains> gvFile {};
-    std::array<std::atomic<int>, kForms> formHits {};
-    std::atomic<double> ppqLive { 0.0 }, bpmLive { 120.0 };
-    std::atomic<int> writePosLive { 0 };
-    std::atomic<float> filePosLive { 0.0f };
-    std::atomic<int> gestureLive { -1 };
-    std::atomic<int> notesHeld { 0 };
-    std::atomic<float> inLevel { 0.0f }, outLevel { 0.0f };
+    Engine() { fifo.setTotalSize (256); }
 
-    const juce::AudioBuffer<float>& crucible() const { return deg; }
-    int crucibleLen() const { return degLen; }
-
-    void prepare (double sampleRate, int /*maxBlock*/)
+    void prepare (double sampleRate, int guldMinutes)
     {
-        sr = sampleRate;
-        degLen = (int) (sr * 8.0);
-        fbHpA = 1.0f - std::exp (-6.2831853f * 60.0f / (float) sr);
-        deg.setSize (2, degLen); deg.clear();
-        static const int fdnLen[] = { 1187, 1451, 1693, 2011 };
-        for (int i = 0; i < 4; ++i) fdn[(size_t) i].assign ((size_t) (fdnLen[i] * sr / 48000.0) + 1, 0.0f);
-        reset();
-    }
-
-    void reset()
-    {
-        deg.clear();
-        writePos = 0;
-        for (auto& g : grains) g.active = false;
-        for (auto& d : fdn) std::fill (d.begin(), d.end(), 0.0f);
-        fdnPos.fill (0); fdnLp.fill (0.0f);
-        svf[0] = svf[1] = {};
-        cloudWait = 0.0;
-        lastStep.fill (INT64_MIN);
-        held.fill (false); heldVel.fill (0.0f);
-        gate = 0.0f; mixSm = 0.6f; outSm = 1.0f;
-        fbL = fbR = 0.0f; fbEnv = fbHpL = fbHpR = 0.0f;
-        filePos = 0.0;
-        clock = 0;
-    }
-
-    void setFile (std::shared_ptr<const FileData> f) { std::atomic_store (&pendingFile, std::move (f)); }
-
-    void process (const Patch& p, double bpm, double ppqStart, bool playing, float* L, float* R, int n,
-                  const MidiEv* ev = nullptr, int nEv = 0)
-    {
-        if (n <= 0) return;
-        // ny fil? byts in här, i ljudtråden, så att ingen läser en halv fil
-        if (auto f = std::atomic_load (&pendingFile); f != file) { file = f; filePos = 0.0; for (auto& g : grains) if (g.fromFile) g.active = false; }
-
-        const double beatsPerSample = bpm / 60.0 / sr;
-        samplesPerBeat = sr * 60.0 / std::max (20.0, bpm);
-        ppqLive.store (ppqStart); bpmLive.store (bpm);
-        const bool haveFile = file != nullptr && file->buf.getNumSamples() > 64;
-        const bool useFile = haveFile && p.source == SrcFil;
-        const bool feedFile = haveFile && p.source == SrcBada;
-        const bool frys = p.frys || held[(size_t) midi::Frys];
-        const bool stelna = held[(size_t) midi::Stelna];
-        const float smA = 1.0f - std::exp (-1.0f / (0.03f * (float) sr));
-        const float gateA = 1.0f - std::exp (-1.0f / (0.01f * (float) sr)), gateR = 1.0f - std::exp (-1.0f / (0.35f * (float) sr));
-        int ei = 0;
-        float inPk = 0.0f, outPk = 0.0f;
-
-        for (int i = 0; i < n; ++i, ++clock)
+        sr = (float) sampleRate;
+        kick.prepare (sr); bass.prepare (sr);
+        for (int i = 0; i < kLanes; ++i)
         {
-            while (ei < nEv && ev[ei].offset <= i) handleMidi (ev[ei++]);
-            const double ppq = ppqStart + i * beatsPerSample;
-            const float dryL = L[i], dryR = R[i];
-            inPk = std::max (inPk, std::max (std::abs (dryL), std::abs (dryR)));
-
-            // ---- filen spelar (skannar) i sin egen takt
-            float fileL = 0.0f, fileR = 0.0f;
-            if (haveFile)
-            {
-                const auto& fb = file->buf;
-                const int fl = fb.getNumSamples();
-                const double ratio = file->sampleRate / sr;
-                if (useFile)
-                {
-                    // FIL: läshuvudet står på Position och vandrar med SKANNA
-                    if (std::abs (p.skanna) < 0.005f) filePos = p.position * (fl - 1);
-                    else { filePos += p.skanna * ratio; filePos -= std::floor (filePos / fl) * fl; }
-                }
-                else if (feedFile)
-                {
-                    filePos += ratio; if (filePos >= fl) filePos -= fl;
-                    const int i0 = (int) filePos; const int i1 = i0 + 1 >= fl ? 0 : i0 + 1; const float fr = (float) (filePos - i0);
-                    fileL = fb.getSample (0, i0) + (fb.getSample (0, i1) - fb.getSample (0, i0)) * fr;
-                    fileR = fb.getSample (std::min (1, fb.getNumChannels() - 1), i0) + (fb.getSample (std::min (1, fb.getNumChannels() - 1), i1) - fb.getSample (std::min (1, fb.getNumChannels() - 1), i0)) * fr;
-                }
-            }
-
-            // ---- degeln fylls (om den inte är fryst). OMSMÄLTNING matar tillbaka kornen.
-            if (! frys)
-            {
-                deg.setSample (0, writePos, dryL + fileL + fbL * p.omsmalt);
-                deg.setSample (1, writePos, dryR + fileR + fbR * p.omsmalt);
-            }
-
-            // ---- klaviaturens grind
-            const bool anyHeld = notesHeld.load() > 0;
-            const float gateT = p.klav ? (anyHeld ? 1.0f : 0.0f) : 1.0f;
-            gate += (gateT - gate) * (gateT > gate ? gateA : gateR);
-
-            // ---- molnet
-            const float dens = p.tathet * (held[(size_t) midi::Smalt] ? 3.0f : 1.0f);
-            if (! stelna && dens > 0.01f && p.moln > 0.001f && (! p.klav || anyHeld))
-            {
-                cloudWait -= 1.0;
-                if (cloudWait <= 0.0)
-                {
-                    cloudWait += sr / dens * (0.4 + 1.2 * cloudRng.uni());
-                    spawnCloud (p, useFile);
-                }
-            }
-
-            // ---- gjutformarna
-            if (playing && ! stelna)
-                for (int f = 0; f < kForms; ++f)
-                {
-                    const auto& fp = p.forms[(size_t) f];
-                    if (! fp.on) continue;
-                    const double sb = rateBeats (fp.rate);
-                    const double len = p.ettanBars > 0 ? 4.0 * p.ettanBars : 16.0;
-                    const int64_t period = (int64_t) std::floor (ppq / len + 1.0e-9);
-                    const double anchor = p.ettanBars > 0 ? period * len : 0.0;
-                    const int64_t step = (int64_t) std::floor ((ppq - anchor) / sb + 1.0e-6);
-                    const int64_t key = period * 100000 + step;
-                    if (key == lastStep[(size_t) f]) continue;
-                    const double frac = (ppq - anchor) / sb - (double) step;
-                    lastStep[(size_t) f] = key;
-                    if (frac > 0.3) continue;
-                    const int pos = (int) imod (step, std::max (1, fp.steps));
-                    if (! euclid (pos, fp.steps, fp.hits, fp.rot)) continue;
-                    if (p.klav && ! anyHeld) continue;
-                    castForm (p, f, step, period, sb, useFile);
-                }
-
-            // ---- kornen
-            float wl = 0.0f, wr = 0.0f;
-            for (auto& g : grains) if (g.active) grainSample (g, wl, wr, useFile);
-            wl *= gate; wr *= gate;
-            // OMSMÄLTNING: kornen matas tillbaka in i degeln. En egen nivåkontroll gör att slingan
-            // aldrig kan växa sig större än sig själv, och ett lågfilter hindrar mullret från att byggas upp.
-            {
-                fbEnv = fbEnv * 0.9995f + std::max (std::abs (wl), std::abs (wr)) * 0.0005f;
-                const float fbG = fbEnv > 0.2f ? 0.2f / fbEnv : 1.0f;
-                fbHpL += (wl - fbHpL) * fbHpA; fbHpR += (wr - fbHpR) * fbHpA;
-                fbL = std::tanh ((wl - fbHpL) * fbG) * 0.85f;
-                fbR = std::tanh ((wr - fbHpR) * fbG) * 0.85f;
-            }
-
-            // ---- ässjan: glöd, filter, rymd
-            if (p.glod > 0.001f)
-            {
-                const float d = 1.0f + p.glod * 6.0f, nrm = 1.0f / std::tanh (d * 0.6f);
-                wl = std::tanh (wl * d * 0.6f) * nrm * 0.8f + wl * 0.2f;
-                wr = std::tanh (wr * d * 0.6f) * nrm * 0.8f + wr * 0.2f;
-            }
-            if (std::abs (p.filter) > 0.01f)
-            {
-                const bool hp = p.filter > 0.0f;
-                const float fc = hp ? 20.0f * std::pow (150.0f, p.filter) : 20000.0f * std::pow (0.01f, -p.filter);
-                const float g = std::tan (3.14159265f * std::min (fc, 0.45f * (float) sr) / (float) sr), k = 1.2f;
-                float out[2] = { wl, wr };
-                for (int c = 0; c < 2; ++c)
-                {
-                    auto& s = svf[c];
-                    const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
-                    const float v3 = out[c] - s.ic2, v1 = a1 * s.ic1 + a2 * v3, v2 = s.ic2 + a2 * s.ic1 + a3 * v3;
-                    s.ic1 = 2 * v1 - s.ic1; s.ic2 = 2 * v2 - s.ic2;
-                    out[c] = hp ? out[c] - k * v1 - v2 : v2;
-                }
-                wl = out[0]; wr = out[1];
-            }
-            if (p.rymd > 0.001f) rymd (wl, wr, p.rymd);
-
-            mixSm += (p.mix - mixSm) * smA;
-            outSm += (p.outGain - outSm) * smA;
-            float yl = (dryL * (1.0f - mixSm) + wl * mixSm) * outSm;
-            float yr = (dryR * (1.0f - mixSm) + wr * mixSm) * outSm;
-            yl = safe (yl); yr = safe (yr);
-            L[i] = yl; R[i] = yr;
-            outPk = std::max (outPk, std::max (std::abs (yl), std::abs (yr)));
-
-            if (! frys) { if (++writePos >= degLen) writePos = 0; }
+            laneL[i].assign (kChunk, 0.0f); laneR[i].assign (kChunk, 0.0f);
+            fx[i].hpL.set (110.0f, 0.7f, sr); fx[i].hpR.set (110.0f, 0.7f, sr);
+            fx[i].ageL.prepare (sr); fx[i].ageR.prepare (sr);
+            fx[i].hpL.reset(); fx[i].hpR.reset(); fx[i].lpL.reset(); fx[i].lpR.reset();
+            meter[i].set (1.0f, 120.0f, sr);
         }
-
-        // till GUI:t
-        writePosLive.store (writePos);
-        filePosLive.store (haveFile ? (float) (filePos / file->buf.getNumSamples()) : 0.0f);
-        for (int k = 0; k < kGrains; ++k)
+        tapeL.prepare (sr); tapeR.prepare (sr);
+        vinyl.prepare (sr);
+        mono.prepare (sr);
+        limiter.prepare (sr);
+        wowDelay[0].prepare ((int) (sr * 0.02f)); wowDelay[1].prepare ((int) (sr * 0.02f));
+        wow.setRate (0.55f, sr); wow.seed (31);
+        duckEnv.set (0.5f, 140.0f, sr);
+        guld.prepare (sampleRate, guldMinutes);
+        pendingCount = 0;
+        needRebuild = true;
+        if (! initialised)
         {
-            const auto& g = grains[(size_t) k];
-            gvAmp[(size_t) k].store (g.active ? g.amp : 0.0f, std::memory_order_relaxed);
-            gvPos[(size_t) k].store ((float) (g.fromFile && haveFile ? g.pos / file->buf.getNumSamples() : g.pos / std::max (1, degLen)), std::memory_order_relaxed);
-            gvAge[(size_t) k].store (g.len > 0 ? (float) g.t / (float) g.len : 1.0f, std::memory_order_relaxed);
-            gvFile[(size_t) k].store (g.fromFile, std::memory_order_relaxed);
+            EngineParams p;
+            LaneGen g[kLanes]; makeGen (p, g);
+            roll.init (g, masterSeed);
+            initialised = true;
         }
-        int gst = -1; for (int nn : { midi::Frys, midi::Smalt, midi::Stelna, midi::Bakat }) if (held[(size_t) nn]) gst = nn;
-        gestureLive.store (gst);
-        inLevel.store (std::max (inPk, inLevel.load() * 0.85f));
-        outLevel.store (std::max (outPk, outLevel.load() * 0.85f));
     }
 
-    std::shared_ptr<const FileData> currentFile() const { return std::atomic_load (&pendingFile); }
+    static constexpr int latency() { return Limiter::latency(); }
+
+    // ---- delat med GUI/bakgrund
+    std::atomic<const Bank*> bank { nullptr };
+    GuldRecorder guld;
+    std::atomic<int> heldNote { -1 };
+
+    bool push (const Command& c)
+    {
+        const juce::SpinLock::ScopedLockType sl (pushLock);   // flera GUI-anrop: lås bara på skrivarsidan
+        int s1, n1, s2, n2;
+        fifo.prepareToWrite (1, s1, n1, s2, n2);
+        if (n1 + n2 < 1) return false;
+        commands[(size_t) (n1 > 0 ? s1 : s2)] = c;
+        fifo.finishedWrite (1);
+        return true;
+    }
+
+    // EGEN groove (skrivs från bakgrund/GUI)
+    void setCustomDna (const Dna& d)
+    {
+        const int next = 1 - customActive.load();
+        customDna[next] = d;
+        customActive.store (next);
+    }
+    Dna getCustomDna() const { return customDna[customActive.load()]; }
+
+    // sparat läge
+    void setLoadState (const SavedRoll& s) { loadSlot = s; push ({ Cmd::Load }); }
+    SavedRoll saveState() const
+    {
+        const juce::SpinLock::ScopedLockType sl (saveLock);
+        return saved;
+    }
+
+    bool readView (const std::function<void (const View&)>& fn) const
+    {
+        for (int tries = 0; tries < 4; ++tries)
+        {
+            const uint32_t v1 = viewSeq.load (std::memory_order_acquire);
+            if (v1 & 1u) continue;
+            View copy = view;
+            std::atomic_thread_fence (std::memory_order_acquire);
+            if (viewSeq.load (std::memory_order_relaxed) == v1) { fn (copy); return true; }
+        }
+        return false;
+    }
+
+    // bokmärken
+    struct BookmarkInfo { uint64_t pos = 0; bool used = false; };
+    BookmarkInfo bookmarkInfo (int i) const { return { bmPos[i].load(), bmUsed[i].load() }; }
+
+    std::atomic<int64_t> currentBar { 0 };
+    std::atomic<bool> isPlaying { false };
+
+    // ---- ljudtråden
+    void process (const EngineParams& p, double bpm, double ppq, bool playing, float* outL, float* outR, int n)
+    {
+        int done = 0;
+        while (done < n)
+        {
+            const int m = std::min (kChunk, n - done);
+            const double ppqChunk = ppq + (double) done * bpm / 60.0 / sr;
+            processChunk (p, bpm, ppqChunk, playing, outL + done, outR + done, m);
+            done += m;
+        }
+    }
 
 private:
-    struct Grain
+    struct LaneFx
     {
-        bool active = false, fromFile = false;
-        double pos = 0.0, inc = 1.0;
-        int len = 1, t = 0, win = 0;
-        float amp = 0.0f, pl = 0.7f, pr = 0.7f;
-    };
-    struct Svf { float ic1 = 0, ic2 = 0; };
-
-    struct Rng
-    {
-        uint32_t s = 0x2545F491;
-        inline float uni() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) (s & 0xffffff) / (float) 0x1000000; }
-        inline float bi() { return uni() * 2.0f - 1.0f; }
+        Svf hpL, hpR, lpL, lpR;
+        AgeProc ageL, ageR;
     };
 
-    static inline float safe (float x)
+    struct Pending
     {
-        const float a = std::abs (x);
-        return a <= 0.8f ? x : std::copysign (0.8f + 0.2f * std::tanh ((a - 0.8f) / 0.2f), x);
-    }
+        int64_t when = 0;
+        int lane = 0;
+        Step step;
+        float vel = 1, semis = 0, gateMul = 1;
+        bool rev = false;
+        int k16 = 0;
+    };
 
-    void handleMidi (const MidiEv& e)
+    void makeGen (const EngineParams& p, LaneGen* g) const
     {
-        if (e.note < 0 || e.note > 127) return;
-        if (e.note >= 36)
+        for (int i = 0; i < kLanes; ++i)
         {
-            if (e.on && ! held[(size_t) e.note]) notesHeld.fetch_add (1);
-            if (! e.on && held[(size_t) e.note]) notesHeld.fetch_sub (1);
+            const auto& L = p.lane[i];
+            g[i].density = L.tathet; g[i].cycle = L.steg; g[i].drift = L.drift; g[i].reverse = L.bakl; g[i].frozen = L.frys;
         }
-        held[(size_t) e.note] = e.on;
-        heldVel[(size_t) e.note] = e.on ? e.vel : 0.0f;
     }
 
-    // En hållen tangent (slumpad) som tonhöjd relativt C3, eller 0 om ingen hålls
-    float keyOffset (float& vel)
+    float energyFor (const EngineParams& p, int64_t bar, double bpm) const
     {
-        int count = 0;
-        for (int k = 36; k < 128; ++k) if (held[(size_t) k]) ++count;
-        vel = 1.0f;
-        if (count == 0) return 0.0f;
-        int pick = (int) (cloudRng.uni() * (float) count);
-        for (int k = 36; k < 128; ++k)
-            if (held[(size_t) k] && pick-- == 0) { vel = 0.4f + 0.6f * heldVel[(size_t) k]; return (float) (k - 60); }
-        return 0.0f;
+        if (p.bage <= 0.001f) return 1.0f;
+        const double secs = (double) bar * 4.0 * 60.0 / bpm;
+        const float x = (float) (secs / (p.bageMinutes * 60.0));
+        return lerpf (1.0f, arcCurve (x), p.bage);
     }
 
-    Grain* freeGrain()
+    // LUCKA: ett spår tystas en stund. Tillståndslös, så att den blir likadan vid omspelning.
+    bool luckaMuted (const EngineParams& p, int lane, int64_t bar) const
     {
-        for (auto& g : grains) if (! g.active) return &g;
-        // alla upptagna: ta det som har kommit längst
-        Grain* best = &grains[0];
-        for (auto& g : grains) if ((float) g.t / (float) g.len > (float) best->t / (float) best->len) best = &g;
-        return best;
-    }
-
-    // Startar ett korn. back = hur många sampel bakom "nu" (degeln) eller läshuvudet (filen).
-    Grain* startGrain (bool fromFile, double back, int lenSamples, float semis, bool reverse, float amp, float pan, int win)
-    {
-        auto* g = freeGrain();
-        const double ratio = fromFile && file != nullptr ? file->sampleRate / sr : 1.0;
-        const double rate = std::pow (2.0, semis / 12.0) * ratio;
-        lenSamples = std::max (32, lenSamples);
-        g->fromFile = fromFile;
-        g->inc = reverse ? -rate : rate;
-        g->len = lenSamples;
-        g->t = 0;
-        g->win = win;
-        g->amp = amp;
-        const float pn = std::clamp (pan, -1.0f, 1.0f);
-        g->pl = std::sqrt (0.5f * (1.0f - pn)); g->pr = std::sqrt (0.5f * (1.0f + pn));
-        if (fromFile && file != nullptr)
+        if (lane == LKick || p.bage <= 0.001f) return false;
+        const int64_t blk = bar / 8;
+        for (int64_t b = std::max<int64_t> (0, blk - 2); b <= blk; ++b)
         {
-            const double fl = file->buf.getNumSamples();
-            double start = filePos - back;
-            if (reverse) start += lenSamples * rate;   // baklänges: börja där kornet annars slutat
-            g->pos = start - std::floor (start / fl) * fl;
+            const uint32_t h = hashMix (masterSeed, (uint32_t) b, 0x1ac4a);
+            if (hashFloat (h) < 0.32f * p.bage)
+            {
+                const int chosen = 1 + (int) (hash32 (h) % (kLanes - 1));
+                static const int lens[] = { 4, 8, 8, 16 };
+                const int len = lens[hash32 (h ^ 0x55) % 4];
+                const int64_t start = b * 8;
+                if (chosen == lane && bar >= start && bar < start + len) return true;
+            }
+        }
+        return false;
+    }
+
+    void onBar (const EngineParams& p, int64_t bar, double bpm, const LaneGen* g)
+    {
+        energy = energyFor (p, bar, bpm);
+        const float driftMul = lerpf (0.35f, 1.4f, energy);
+        const bool changedBefore = bar % 8 == 0;
+        if (changedBefore) pushHistory();   // var 8:e takt sparas läget så TILLBAKA kan nå det
+        roll.advanceTo (bar, g, driftMul);
+        for (int i = 0; i < kLanes; ++i)
+        {
+            const float thresh = (float) lanePriority (i) * 0.115f;
+            const bool on = i == LKick || energy >= thresh + 0.05f;
+            laneTarget[i] = (on && ! luckaMuted (p, i, bar)) ? 1.0f : 0.0f;
+        }
+        currentBar.store (bar);
+    }
+
+    void handleJump (const EngineParams& p, double ppq, double bpm, const LaneGen* g)
+    {
+        pendingCount = 0;
+        const double k16 = ppq * 4.0;
+        nextK = (int64_t) std::ceil (k16 + 0.5);
+        const int64_t bar = (int64_t) std::floor ((double) (nextK) / 16.0);
+        roll.rebuild (std::max<int64_t> (0, bar), g, lerpf (0.35f, 1.4f, energyFor (p, bar, bpm)));
+        onBar (p, std::max<int64_t> (0, bar), bpm, g);
+        for (int i = 0; i < kLanes; ++i) laneGain[i] = laneTarget[i];
+    }
+
+    void pushHistory()
+    {
+        if (histCount > 0)
+        {
+            const auto& last = history[(size_t) ((histHead - 1 + kMem) % kMem)];
+            bool same = true;
+            for (int i = 0; i < kLanes && same; ++i) same = std::memcmp (&last.cur[i], &roll.lanes[i].cur, sizeof (Pattern)) == 0;
+            if (same) return;
+        }
+        history[(size_t) histHead] = roll.snapshot();
+        histHead = (histHead + 1) % kMem;
+        histCount = std::min (histCount + 1, kMem);
+    }
+
+    void runCommands (const EngineParams& p, const LaneGen* g)
+    {
+        int s1, n1, s2, n2;
+        fifo.prepareToRead (fifo.getNumReady(), s1, n1, s2, n2);
+        auto run = [&] (const Command& c)
+        {
+            const int64_t bar = std::max<int64_t> (0, currentBar.load());
+            bool anyFrozen = false;
+            for (int i = 1; i < kLanes; ++i) anyFrozen |= p.lane[i].frys;
+            switch (c.type)
+            {
+                case Cmd::NextAll:
+                    pushHistory();
+                    masterSeed = c.seed;
+                    for (int i = 1; i < kLanes; ++i)
+                    {
+                        if (p.lane[i].frys) continue;
+                        const uint32_t s = hashMix (c.seed, (uint32_t) i);
+                        if (anyFrozen) roll.inherit (i, g[i], s, bar);   // ARV: frysta spår ger känslan
+                        else roll.regen (i, g[i], s, bar);
+                    }
+                    roll.appliedBar = bar;
+                    break;
+                case Cmd::NextLane:
+                    if (c.lane <= 0 || c.lane >= kLanes) break;
+                    pushHistory();
+                    if (p.lane[c.lane].frys) roll.inherit (c.lane, g[c.lane], c.seed, bar);   // håll FRYS + NÄSTA = ARV
+                    else roll.regen (c.lane, g[c.lane], c.seed, bar);
+                    break;
+                case Cmd::Back:
+                    if (histCount > 0)
+                    {
+                        histHead = (histHead - 1 + kMem) % kMem; --histCount;
+                        roll.restore (history[(size_t) histHead], bar, g);
+                        roll.appliedBar = bar;
+                    }
+                    break;
+                case Cmd::Bookmark:
+                {
+                    const int i = c.index % kMaxBookmarks;
+                    bookmarks[(size_t) i] = roll.snapshot();
+                    bmPos[i].store (guld.totalWritten()); bmUsed[i].store (true);
+                    break;
+                }
+                case Cmd::Recall:
+                {
+                    const int i = c.index % kMaxBookmarks;
+                    if (! bmUsed[i].load()) break;
+                    pushHistory();
+                    roll.restore (bookmarks[(size_t) i], bar, g);
+                    roll.appliedBar = bar;
+                    break;
+                }
+                case Cmd::Load:
+                    masterSeed = loadSlot.masterSeed;
+                    for (int i = 0; i < kLanes; ++i)
+                    {
+                        auto& L = roll.lanes[i];
+                        L.base = loadSlot.lane[i].base; L.cur = L.base; L.seed = loadSlot.lane[i].seed;
+                        L.baseBar = loadSlot.lane[i].baseBar; L.memory.clear();
+                    }
+                    roll.appliedBar = -1;
+                    needRebuild = true;
+                    break;
+            }
+        };
+        for (int i = 0; i < n1; ++i) run (commands[(size_t) (s1 + i)]);
+        for (int i = 0; i < n2; ++i) run (commands[(size_t) (s2 + i)]);
+        fifo.finishedRead (n1 + n2);
+    }
+
+    // schemalägg alla slag för 16-delen k
+    void scheduleSixteenth (const EngineParams& p, int64_t k, double ppqChunk, double samplesPer16, int64_t chunkStartSample, const Dna& dna)
+    {
+        const int pos16 = (int) (((k % 16) + 16) % 16);
+        const int64_t bar = (int64_t) std::floor ((double) k / 16.0);
+        const int64_t phaseStart = p.ettanBars > 0 ? (int64_t) std::floor ((double) k / (16.0 * p.ettanBars)) * 16 * p.ettanBars : 0;
+        const double sampleAt16 = (double) chunkStartSample + ((double) k - ppqChunk * 4.0) * samplesPer16;
+
+        struct Hit { int lane; float vel; Step step; float semis; bool rev; };
+        Hit hits[kLanes]; int nh = 0;
+
+        for (int lane = 0; lane < kLanes; ++lane)
+        {
+            const auto& lp = p.lane[lane];
+            if (lp.tyst || lp.niva <= 0.0001f) continue;
+            const auto& pat = roll.lanes[lane].cur;
+            const int idx = (int) (((k - phaseStart) % pat.len + pat.len) % pat.len);
+            Step st = pat.steps[idx];
+            Rng rng (hashMix (masterSeed, (uint32_t) (k & 0xffffffff), (uint32_t) lane, 0x5eed));
+            if (! st.on)
+            {
+                // DNA-spökslag på hats och klick
+                if ((lane == LTick || lane == LKlick) && rng.uni() < dna.ghost[pos16] * p.svang * 0.8f && lastSpan[lane] != 0xffff)
+                { st.on = 1; st.ghost = 1; st.span = lastSpan[lane]; }
+                else continue;
+            }
+            lastSpan[lane] = st.span;
+            float vel = st.accent ? 1.0f : (st.ghost ? 0.38f : 0.78f);
+            if (lane != LKick) vel *= lerpf (1.0f, 0.55f + 0.5f * dna.vel[pos16], clampf (p.svang, 0, 1));
+            const bool rev = st.rev || (lp.bakl > 0 && rng.uni() < lp.bakl * 0.6f);
+            hits[nh++] = { lane, vel, st, 0.0f, rev };
+        }
+
+        // Lyssnaren: fler än två spår i samma band samtidigt -> det minst viktiga sänks
+        int bandCount[3] {};
+        for (int i = 0; i < nh; ++i) ++bandCount[laneBand (hits[i].lane)];
+        for (int b = 1; b < 3; ++b)
+            if (bandCount[b] > 2)
+            {
+                int left = bandCount[b] - 2;
+                for (int pr = kLanes - 1; pr >= 0 && left > 0; --pr)
+                    for (int i = 0; i < nh; ++i)
+                        if (lanePriority (hits[i].lane) == pr && laneBand (hits[i].lane) == b) { hits[i].vel *= 0.7f; --left; }
+            }
+
+        for (int i = 0; i < nh; ++i)
+        {
+            const auto& h = hits[i];
+            float off = 0.0f;
+            if (h.lane != LKick)
+            {
+                off = dna.offset[pos16] * p.svang * (h.lane == LBas ? 0.5f : 1.0f) + (float) h.step.micro * 0.01f;
+                off = clampf (off, -0.45f, 0.45f);
+            }
+            if (pendingCount >= (int) pending.size()) break;
+            auto& e = pending[(size_t) pendingCount++];
+            e.when = (int64_t) std::llround (sampleAt16 + off * samplesPer16);
+            e.lane = h.lane; e.step = h.step; e.vel = h.vel; e.rev = h.rev; e.k16 = (int) (k & 0x7fffffff);
+            e.gateMul = (float) samplesPer16;
+        }
+
+        // halvstegs-glid för basen inför frasslut
+        if (pos16 == 0)
+        {
+            const uint32_t hp = hashMix (masterSeed, (uint32_t) (bar / 32), 0x9a1d);
+            const int phrase = (hp % 3 == 0) ? 16 : ((hp % 3 == 1) ? 8 : 32);
+            const bool lastBar = (bar % phrase) == phrase - 1;
+            if (lastBar && hashFloat (hashMix (masterSeed, (uint32_t) bar, 0x6114)) < p.glid)
+                bass.bendTarget = (hashMix (masterSeed, (uint32_t) bar, 0x51) & 1) ? 1.0f : -1.0f;
+            else bass.bendTarget = 0.0f;
+        }
+    }
+
+    void fire (const EngineParams& p, const Pending& e, const Bank* bk)
+    {
+        const auto& lp = p.lane[e.lane];
+        const int key = (p.followMidi && heldNote.load() >= 0) ? heldNote.load() % 12 : p.key;
+        flash[e.lane] = 1.0f;
+        if (e.lane == LKick)
+        {
+            kick.trigger (e.vel);
+            guld.logEvent (LKick, 36, e.vel);
+            return;
+        }
+        if (e.lane == LBas)
+        {
+            const int deg = snapToScale (e.step.pitch, p.scale);
+            const float midi = 33.0f + (float) key + (float) deg + lp.ton;   // A1-registret
+            const int gate = (int) (e.gateMul * lerpf (0.25f, 3.5f, lp.langd));
+            bass.noteOn (midi, e.vel, gate);
+            guld.logEvent (LBas, (int) std::lround (midi), e.vel, std::max (1, (int) std::lround (lerpf (0.25f, 3.5f, lp.langd))));
+            return;
+        }
+        if (bk == nullptr) return;
+        int box = lp.lada >= 0 ? lp.lada : defaultBox (e.lane);
+        if (bk->count (box) == 0) box = (box == kSpokeBox) ? kBrus : box;
+        const Span* s = bk->get (box, e.step.span);
+        if (s == nullptr) return;
+        float semis = lp.ton;
+        int note = 60;
+        if (e.lane == LTon)
+        {
+            const int deg = snapToScale (e.step.pitch, p.scale);
+            const float target = 60.0f + (float) key + (float) deg;
+            if (s->midi > 0.0f)
+            {
+                float d = target - s->midi;
+                d -= 12.0f * std::round (d / 12.0f);
+                semis += d;
+            }
+            else semis += (float) deg;
+            note = (int) std::lround (target + lp.ton);
         }
         else
         {
-            // degeln: kornet får aldrig springa förbi skrivhuvudet (eller läsa det som snart skrivs över)
-            const double need = std::max (0.0, lenSamples * (rate - 1.0)) + 64.0;
-            back = std::clamp (std::max (back, need), 64.0, (double) degLen - lenSamples * rate - 64.0);
-            double start = (double) writePos - back;
-            if (reverse) start += lenSamples * rate;
-            g->pos = start - std::floor (start / degLen) * degLen;
+            semis += (float) e.step.pitch;
+            static const int laneNote[kLanes] = { 36, 33, 37, 42, 60, 60, 46, 50 };
+            note = laneNote[e.lane] + (int) std::lround (semis);
         }
-        g->active = true;
-        return g;
-    }
-
-    void spawnCloud (const Patch& p, bool useFile)
-    {
-        float vel = 1.0f;
-        const float key = keyOffset (vel);
-        float semis = p.tonhojd + key;
-        if (p.spridning > 0.01f) semis += quantize (cloudRng.bi() * p.spridning, p.skala);
-        const int len = (int) (p.storlekMs * 0.001 * sr * (0.8 + 0.4 * cloudRng.uni()));
-        const bool rev = held[(size_t) midi::Bakat] || cloudRng.uni() < p.baklanges;
-        double back;
-        if (useFile) back = (cloudRng.bi() * 0.5) * p.jitter * sr;   // runt läshuvudet
-        else back = (double) p.position * (degLen - sr * 0.5) + cloudRng.uni() * p.jitter * sr * 1.5;
-        const float pan = cloudRng.bi() * p.stereo;
-        // fler korn i luften = lite tystare vart och ett
-        // hur många korn som ligger på varandra: fler = tystare vart och ett, så att molnet inte växer
-        const float dens = std::max (1.0f, p.tathet * p.storlekMs * 0.001f);
-        const float amp = p.moln * vel / std::pow (dens, 0.75f) * 0.9f;
-        startGrain (useFile, back, len, semis, rev, amp, pan, p.form);
-    }
-
-    // En gjutform slår: en skur av korn ur degeln, i takt
-    void castForm (const Patch& p, int f, int64_t step, int64_t period, double stepBeats, bool useFile)
-    {
-        const auto& fp = p.forms[(size_t) f];
-        // DÉJÀ VU: slumpen hämtas ur en låst nyckel så att perioden upprepas
-        const uint32_t base = (uint32_t) (f * 7919);
-        const bool lock = rnd (base, (uint32_t) step, (uint32_t) period, 5) < p.dejavu;
-        const uint32_t k = lock ? (uint32_t) step : (uint32_t) (step + period * 1000003);
-        if (rnd (base, k, 1) < p.kaos * 0.25f && imod (step, std::max (1, fp.steps)) != fp.rot) return; // kaos: slaget faller bort
-        float vel = 1.0f;
-        const float key = keyOffset (vel);
-        float semis = p.tonhojd + fp.ton + key;
-        if (rnd (base, k, 2) < p.kaos * 0.2f) semis += rnd (base, k, 3) < 0.5f ? 12.0f : -12.0f;
-        double backB = backBeats (fp.back);
-        if (backB < 0.0) { static const double opts[] = { 0.25, 0.5, 1.0, 2.0, 4.0 }; backB = opts[(int) (rnd (base, k, 4) * 5.0f) % 5]; }
-        const double stepSamples = stepBeats * samplesPerBeat;
-        const int korn = std::max (1, fp.korn);
-        const int len = (int) (stepSamples * fp.langd / korn);
-        const bool rev = held[(size_t) midi::Bakat] || rnd (base, k, 6) < fp.bakl;
-        for (int r = 0; r < korn; ++r)
+        const double rate = (double) s->rate / sr * semiToRatio (clampf (semis, -36.0f, 36.0f));
+        const int spanOut = (int) ((double) s->length() / rate);
+        const int gate = std::max (64, (int) ((float) spanOut * lerpf (0.08f, 1.0f, lp.langd)));
+        const float pan = 0.5f + (hashFloat (hashMix ((uint32_t) e.k16, (uint32_t) e.lane, 0xa7)) - 0.5f) * lp.pan;
+        // röstval: ledig, annars äldsta (tonas ut)
+        Voice* v = nullptr; Voice* oldest = nullptr;
+        for (auto& cand : voices[e.lane])
         {
-            // alla korn i skuren läser samma bit (som en beat-repeat) men startar efter varandra
-            auto* g = startGrain (useFile, backB * samplesPerBeat, len, semis, rev, fp.niva * vel * (r == 0 ? 1.0f : 0.8f),
-                                  (r % 2 ? 0.3f : -0.3f) * p.stereo, p.form == 0 ? (int) WHard : p.form);
-            g->t = -(int) (r * stepSamples / korn);
+            if (! cand.active) { v = &cand; break; }
+            if (oldest == nullptr || cand.age > oldest->age) oldest = &cand;
         }
-        formHits[(size_t) f].fetch_add (1, std::memory_order_relaxed);
+        if (v == nullptr) { oldest->kill(); v = nullptr; for (auto& cand : voices[e.lane]) if (! cand.active) { v = &cand; break; } }
+        if (v == nullptr) v = oldest;
+        // äldre röster i samma spår tonas ner lite, så minimalt förblir minimalt
+        v->start (s, rate, e.vel * 0.85f, pan, gate, e.rev);
+        guld.logEvent (e.lane, note, e.vel);
     }
 
-    inline float window (int type, float x) const
+    void processChunk (const EngineParams& p, double bpm, double ppq, bool playing, float* outL, float* outR, int n)
     {
-        switch (type)
+        LaneGen g[kLanes]; makeGen (p, g);
+        runCommands (p, g);
+        const Bank* bk = bank.load (std::memory_order_acquire);
+        const double samplesPer16 = sr * 60.0 / bpm / 4.0;
+        const Dna dna = currentDna (p);
+        guld.bpm.store (bpm);
+
+        if (playing)
         {
-            case WHard: { const float e = 0.08f; return x < e ? x / e : (x > 1.0f - e ? (1.0f - x) / e : 1.0f); }
-            case WSlag: return x < 0.02f ? x / 0.02f : std::exp (-4.0f * (x - 0.02f)) * (1.0f - std::pow (x, 8.0f));
-            case WBak:  return x > 0.97f ? (1.0f - x) / 0.03f : std::exp (-4.0f * (0.97f - x)) * (1.0f - std::pow (1.0f - x, 8.0f));
-            default:    return 0.5f - 0.5f * std::cos (6.2831853f * x);
+            const bool jumped = ! wasPlaying || std::fabs (ppq - expectedPpq) > 0.05 || needRebuild;
+            if (jumped) { handleJump (p, ppq, bpm, g); needRebuild = false; }
+            // schemalägg alla 16-delar vars schemaläggningspunkt (k - 0.5) ligger i chunken
+            const double end16 = (ppq + (double) n * bpm / 60.0 / sr) * 4.0;
+            while ((double) nextK - 0.5 < end16)
+            {
+                if (nextK % 16 == 0 && nextK >= 0) onBar (p, nextK / 16, bpm, g);
+                scheduleSixteenth (p, nextK, ppq, samplesPer16, sampleClock, dna);
+                ++nextK;
+            }
+        }
+        else if (wasPlaying)
+        {
+            pendingCount = 0;
+            bass.gate = 0;
+        }
+        wasPlaying = playing;
+        isPlaying.store (playing);
+        expectedPpq = ppq + (double) n * bpm / 60.0 / sr;
+
+        for (int i = 0; i < kLanes; ++i) { std::fill (laneL[i].begin(), laneL[i].begin() + n, 0.0f); std::fill (laneR[i].begin(), laneR[i].begin() + n, 0.0f); }
+
+        // dela upp chunken vid varje händelse och rendera spånrösterna i bitar
+        int pos = 0;
+        while (pos < n)
+        {
+            // första väntande händelse
+            int64_t nextWhen = sampleClock + n;
+            for (int i = 0; i < pendingCount; ++i) nextWhen = std::min (nextWhen, pending[(size_t) i].when);
+            int segEnd = (int) juce::jlimit<int64_t> (pos, n, nextWhen - sampleClock);
+            if (segEnd <= pos)
+            {
+                // avfyra allt som är dags nu
+                for (int i = 0; i < pendingCount;)
+                {
+                    if (pending[(size_t) i].when <= sampleClock + pos)
+                    {
+                        fire (p, pending[(size_t) i], bk);
+                        pending[(size_t) i] = pending[(size_t) (pendingCount - 1)];
+                        --pendingCount;
+                    }
+                    else ++i;
+                }
+                continue;
+            }
+            for (int lane = 2; lane < kLanes; ++lane)
+                for (auto& v : voices[lane]) v.render (laneL[lane].data() + pos, laneR[lane].data() + pos, segEnd - pos);
+            // kick och bas renderas per sampel nedan, men behöver känna till triggtiden: rendera dem här i segmentet
+            for (int i = pos; i < segEnd; ++i)
+            {
+                const float k = kick.tick (p.kTon, p.kLangd, p.kKlick, p.kDriv);
+                laneL[LKick][(size_t) i] += k; laneR[LKick][(size_t) i] += k;
+                const float b = bass.tick (p.lane[LBas].farg, 0.4f);
+                laneL[LBas][(size_t) i] += b; laneR[LBas][(size_t) i] += b;
+            }
+            pos = segEnd;
+        }
+
+        // spårbussar -> summa
+        const float gainCoef = 1.0f - std::exp (-1.0f / (float) (samplesPer16 * 8.0));
+        float lvl[kLanes] {};
+        for (int lane = 0; lane < kLanes; ++lane)
+        {
+            const auto& lp = p.lane[lane];
+            auto& f = fx[lane];
+            const int ageMode = lp.age >= 0 ? lp.age : p.age;
+            f.ageL.setMode (lane == LKick || lane == LBas ? 0 : ageMode);
+            f.ageR.setMode (lane == LKick || lane == LBas ? 0 : ageMode);
+            // FÄRG + mutationernas filter + Bågens öppning
+            const float colour = clampf (lp.farg + roll.lanes[lane].cur.tone, -1.0f, 1.0f);
+            const float open = lerpf (0.12f, 1.0f, energy);
+            const float lpHz = colour < 0 ? 20000.0f * std::pow (0.04f, -colour) : 20000.0f;
+            const float hpHz = colour > 0 ? 110.0f * std::pow (18.0f, colour) : 110.0f;
+            const bool spanLane = lane >= LKlick;
+            if (spanLane)
+            {
+                f.lpL.set (std::max (300.0f, lpHz * open * open), 0.75f, sr); f.lpR.set (std::max (300.0f, lpHz * open * open), 0.75f, sr);
+                f.hpL.set (hpHz, 0.7f, sr); f.hpR.set (hpHz, 0.7f, sr);
+            }
+            float* L = laneL[lane].data(); float* R = laneR[lane].data();
+            const float level = lp.niva * lp.niva * 0.9f;
+            if (spanLane)
+            {
+                bool any = false;
+                for (auto& v : voices[lane]) any |= v.active;
+                if (any) tail[lane] = (int) (sr * 0.3f); else tail[lane] -= n;
+                if (tail[lane] <= 0 && ! any)
+                {
+                    laneGain[lane] += (1.0f - std::pow (1.0f - gainCoef, (float) n)) * (laneTarget[lane] - laneGain[lane]);
+                    lvl[lane] = meter[lane].tick (0.0f);
+                    continue;   // tyst spår: buffertarna är redan nollade
+                }
+            }
+            for (int i = 0; i < n; ++i)
+            {
+                laneGain[lane] += gainCoef * (laneTarget[lane] - laneGain[lane]);
+                float l = L[i], r = R[i];
+                if (spanLane)
+                {
+                    l = f.hpL.hp (f.lpL.lp (l)); r = f.hpR.hp (f.lpR.lp (r));
+                    l = f.ageL.tick (l); r = f.ageR.tick (r);
+                }
+                const float lg = level * laneGain[lane];
+                L[i] = l * lg; R[i] = r * lg;
+                lvl[lane] = std::max (lvl[lane], meter[lane].tick (std::max (std::fabs (L[i]), std::fabs (R[i]))));
+            }
+        }
+
+        for (int i = 0; i < n; ++i)
+        {
+            // golvgaranti: basen duckas för kicken, resten pumpar lite
+            const float kenv = duckEnv.tick (laneL[LKick][(size_t) i]);
+            const float duck = clampf (kenv * 2.2f, 0.0f, 1.0f);
+            float l = laneL[LKick][(size_t) i] + laneL[LBas][(size_t) i] * (1.0f - 0.8f * duck);
+            float r = laneR[LKick][(size_t) i] + laneR[LBas][(size_t) i] * (1.0f - 0.8f * duck);
+            float sl = 0, sr2 = 0;
+            for (int lane = LKlick; lane < kLanes; ++lane) { sl += laneL[lane][(size_t) i]; sr2 += laneR[lane][(size_t) i]; }
+            const float pump = 1.0f - 0.22f * duck;
+            l += sl * pump; r += sr2 * pump;
+
+            // SKIVA: wow + sus
+            if (p.skiva > 0.001f)
+            {
+                const float d = sr * (0.004f + 0.0006f * p.skiva * wow.next());
+                wowDelay[0].push (l); wowDelay[1].push (r);
+                l = wowDelay[0].read (d); r = wowDelay[1].read (d);
+                const float v = vinyl.tick (p.skiva);
+                l += v; r += v;
+            }
+            // BAND
+            l = tapeL.tick (l, p.band); r = tapeR.tick (r, p.band);
+            mono.tick (l, r);
+            l *= p.out; r *= p.out;
+            limiter.tick (l, r);
+            outL[i] = l; outR[i] = r;
+            if (playing || std::fabs (l) + std::fabs (r) > 1.0e-5f) guld.write (l, r);
+        }
+
+        sampleClock += n;
+
+        // vy för GUI (seqlock)
+        viewSeq.fetch_add (1, std::memory_order_release);
+        for (int lane = 0; lane < kLanes; ++lane)
+        {
+            view.cur[lane] = roll.lanes[lane].cur;
+            const int len = roll.lanes[lane].cur.len;
+            const double k16 = ppq * 4.0;
+            const int64_t phaseStart = p.ettanBars > 0 ? (int64_t) std::floor (k16 / (16.0 * p.ettanBars)) * 16 * p.ettanBars : 0;
+            const double rel = k16 - (double) phaseStart;
+            view.stepPos[lane] = (float) std::fmod (std::fmod (rel, (double) len) + len, (double) len);
+            view.level[lane] = lvl[lane];
+            view.laneGain[lane] = laneGain[lane];
+            flash[lane] *= 0.85f;
+            view.hitFlash[lane] = flash[lane];
+        }
+        view.energy = energy;
+        view.sixteenth = (float) (ppq * 4.0);
+        view.bar = currentBar.load();
+        view.history = histCount;
+        view.playing = playing;
+        for (int b = 0; b < kAllBoxes; ++b) view.bankCount[b] = bk ? bk->count (b) : 0;
+        viewSeq.fetch_add (1, std::memory_order_release);
+
+        // sparläge (låses kort, läses sällan från GUI)
+        if (saveLock.tryEnter())
+        {
+            saved.masterSeed = masterSeed;
+            for (int i = 0; i < kLanes; ++i) { saved.lane[i].base = roll.lanes[i].base; saved.lane[i].seed = roll.lanes[i].seed; saved.lane[i].baseBar = roll.lanes[i].baseBar; }
+            saveLock.exit();
         }
     }
 
-    inline void grainSample (Grain& g, float& l, float& r, bool /*useFile*/)
+    Dna currentDna (const EngineParams& p) const
     {
-        if (g.t < 0) { ++g.t; return; } // väntar på sin tur i skuren
-        const juce::AudioBuffer<float>* src = &deg;
-        int len = degLen;
-        if (g.fromFile)
-        {
-            if (file == nullptr) { g.active = false; return; }
-            src = &file->buf; len = file->buf.getNumSamples();
-        }
-        const float x = (float) g.t / (float) g.len;
-        const float w = window (g.win, x) * g.amp;
-        const int i0 = (int) g.pos; const int i1 = i0 + 1 >= len ? 0 : i0 + 1; const float fr = (float) (g.pos - i0);
-        const int ch1 = std::min (1, src->getNumChannels() - 1);
-        const float sl = src->getSample (0, i0) + (src->getSample (0, i1) - src->getSample (0, i0)) * fr;
-        const float sR = src->getSample (ch1, i0) + (src->getSample (ch1, i1) - src->getSample (ch1, i0)) * fr;
-        l += sl * w * g.pl * 1.41f; r += sR * w * g.pr * 1.41f;
-        g.pos += g.inc;
-        if (g.pos >= len) g.pos -= len; else if (g.pos < 0) g.pos += len;
-        if (++g.t >= g.len) g.active = false;
+        Dna d;
+        if (p.dna == kNumDna - 1) return customDna[customActive.load()];
+        d.load (dnaTable (p.dna));
+        return d;
     }
 
-    void rymd (float& l, float& r, float amount)
-    {
-        const float in = (l + r) * 0.5f;
-        std::array<float, 4> o {};
-        for (int k = 0; k < 4; ++k) o[(size_t) k] = fdn[(size_t) k][(size_t) fdnPos[(size_t) k]];
-        const float a = o[0] + o[1], b = o[0] - o[1], c = o[2] + o[3], d = o[2] - o[3];
-        const std::array<float, 4> m { (a + c) * 0.5f, (b + d) * 0.5f, (a - c) * 0.5f, (b - d) * 0.5f };
-        const float fb = 0.78f + 0.18f * amount;
-        for (int k = 0; k < 4; ++k)
-        {
-            fdnLp[(size_t) k] += (m[(size_t) k] - fdnLp[(size_t) k]) * 0.4f;
-            fdn[(size_t) k][(size_t) fdnPos[(size_t) k]] = in + fdnLp[(size_t) k] * fb;
-            if (++fdnPos[(size_t) k] >= (int) fdn[(size_t) k].size()) fdnPos[(size_t) k] = 0;
-        }
-        const float wet = amount * 0.5f;
-        l += (o[0] + o[2]) * wet; r += (o[1] + o[3]) * wet;
-    }
+    float sr = 48000;
+    Kick kick;
+    Bass bass;
+    Voice voices[kLanes][kVoices];
+    LaneFx fx[kLanes];
+    Follower meter[kLanes];
+    std::vector<float> laneL[kLanes], laneR[kLanes];
+    Tape tapeL, tapeR;
+    Vinyl vinyl;
+    MonoBass mono;
+    Limiter limiter;
+    DelayLine wowDelay[2];
+    SmoothRandom wow;
+    Follower duckEnv;
 
-    double sr = 48000.0, samplesPerBeat = 24000.0;
-    juce::AudioBuffer<float> deg;
-    int degLen = 1, writePos = 0;
-    std::array<Grain, kGrains> grains {};
-    std::shared_ptr<const FileData> file, pendingFile;
-    double filePos = 0.0, cloudWait = 0.0;
-    Rng cloudRng;
-    std::array<int64_t, kForms> lastStep {};
-    std::array<bool, 128> held {};
-    std::array<float, 128> heldVel {};
-    float gate = 0.0f, mixSm = 0.6f, outSm = 1.0f, fbL = 0.0f, fbR = 0.0f;
-    float fbEnv = 0.0f, fbHpL = 0.0f, fbHpR = 0.0f, fbHpA = 0.005f;
-    Svf svf[2];
-    std::array<std::vector<float>, 4> fdn;
-    std::array<int, 4> fdnPos {};
-    std::array<float, 4> fdnLp {};
-    int64_t clock = 0;
+    Roll roll;
+    uint32_t masterSeed = 0x5ba11;
+    bool initialised = false, wasPlaying = false, needRebuild = true;
+    double expectedPpq = 0;
+    int64_t nextK = 0, sampleClock = 0;
+    std::array<Pending, 512> pending;
+    int pendingCount = 0;
+    uint16_t lastSpan[kLanes] { 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff };
+    float laneTarget[kLanes] { 1, 1, 1, 1, 1, 1, 1, 1 }, laneGain[kLanes] { 1, 1, 1, 1, 1, 1, 1, 1 }, flash[kLanes] {};
+    float energy = 1.0f;
+    int tail[kLanes] {};
+
+    std::array<RollSnapshot, kMem> history;
+    int histHead = 0, histCount = 0;
+    std::array<RollSnapshot, kMaxBookmarks> bookmarks;
+    std::atomic<uint64_t> bmPos[kMaxBookmarks] {};
+    std::atomic<bool> bmUsed[kMaxBookmarks] {};
+
+    juce::AbstractFifo fifo { 256 };
+    std::array<Command, 256> commands;
+    juce::SpinLock pushLock;
+    SavedRoll loadSlot;
+
+    Dna customDna[2];
+    std::atomic<int> customActive { 0 };
+
+    View view;
+    mutable std::atomic<uint32_t> viewSeq { 0 };
+    mutable juce::SpinLock saveLock;
+    SavedRoll saved;
 };
-} // namespace mu
+} // namespace sp

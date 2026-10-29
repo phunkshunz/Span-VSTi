@@ -38,7 +38,7 @@ public:
         g.drawText ("MASKINHALLEN", r.removeFromTop (48), juce::Justification::centredLeft);
         g.setColour (muted);
         g.setFont (juce::FontOptions (10.5f));
-        g.drawText (juce::String::fromUTF8 ("BETONG  ·  FUKT  ·  FRÄS  ·  SMIDET  ·  SMUTS  ·  MASUGN"), r.removeFromTop (16), juce::Justification::centredLeft);
+        g.drawText (juce::String::fromUTF8 ("BETONG  ·  FUKT  ·  FRÄS  ·  SMIDET  ·  SMUTS  ·  KOLV  ·  SPÅN  ·  VENTIL"), r.removeFromTop (16), juce::Justification::centredLeft);
         r.removeFromTop (26);
 
         g.setColour (text);
@@ -56,9 +56,9 @@ public:
         add (".\n\nDär lärde jag mig hur techno ska kännas: basen som får plåten att skramla, golvet som svettas, "
              "och rytmen som hänger efter, snubblar och ändå alltid landar på ettan.\n\n"
              "Någon sa att min musik låter som ett fuktigt betonggolv. Det tog jag som ett beröm.\n\n");
-        add ("MASUGN", true);
-        add (" är ugnen i Maskinhallen: allt du matar in smälts ner till korn och gjuts om i takt. "
-             "Det flyter, det fräser, och det landar alltid på ettan.");
+        add ("SPÅN", true);
+        add (" är svarven i Maskinhallen: allt du matar in hackas till spån, sorteras i lådor och byggs om till "
+             "minimal techno som ändras lite hela tiden. Du väljer, maskinen pillar. Och det landar alltid på ettan.");
         juce::TextLayout layout;
         layout.createLayout (body, (float) r.getWidth());
         layout.draw (g, r.removeFromTop ((int) layout.getHeight() + 4).toFloat());

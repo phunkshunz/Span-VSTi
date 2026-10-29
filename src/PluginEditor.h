@@ -4,22 +4,24 @@
 #include "Gui.h"
 #include "About.h"
 
-class MasugnContent;
+class SpanContent;
 
-class MasugnEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget
+class SpanEditor : public juce::AudioProcessorEditor,
+                   public juce::FileDragAndDropTarget,
+                   public juce::DragAndDropContainer
 {
 public:
-    explicit MasugnEditor (MasugnProcessor&);
-    ~MasugnEditor() override;
+    explicit SpanEditor (SpanProcessor&);
+    ~SpanEditor() override;
     void resized() override;
-    // dra in en ljudfil var som helst i fönstret
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
-    void filesDropped (const juce::StringArray& files, int, int) override;
-    static constexpr int kW = 1120, kH = 716;
-    MasugnProcessor& proc;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+    static constexpr int kW = 1000, kH = 640;
+    SpanProcessor& proc;
 
 private:
     ArmLnF lnf;
-    std::unique_ptr<MasugnContent> content;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MasugnEditor)
+    std::unique_ptr<SpanContent> content;
+    juce::TooltipWindow tips { this, 600 };
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpanEditor)
 };
