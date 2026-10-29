@@ -81,6 +81,10 @@ public:
         }
         frys.setColour (juce::TextButton::buttonOnColourId, concrete);
         addAndMakeVisible (frys);
+        dice.accent = ArmColours::lane (lane);
+        dice.setTooltip (U ("Slumpa ") + U (laneName (lane)) + U (": nya inställningar inom gränser som passar spåret, och ett nytt mönster."));
+        dice.onClick = [this] { proc.randomiseLane (lane); };
+        addAndMakeVisible (dice);
         for (auto& k : knobs) { k.setAccent (ArmColours::lane (lane)); addAndMakeVisible (k); }
     }
 
@@ -97,7 +101,9 @@ public:
         r.removeFromLeft (4);
         auto nb = r.removeFromLeft (50).reduced (0, 12);
         nextBtn.setBounds (nb);
-        r.removeFromLeft (6);
+        r.removeFromLeft (4);
+        dice.setBounds (r.removeFromLeft (24).withSizeKeepingCentre (22, 22));
+        r.removeFromLeft (4);
         rollArea = r;
     }
 
@@ -176,6 +182,7 @@ private:
     std::function<void (int)> open;
     juce::TextButton nameBtn, nextBtn { U ("NÄSTA") };
     ParamToggle frys;
+    DiceButton dice;
     MiniKnob knobs[4];
     juce::Rectangle<int> rollArea;
     View view;
@@ -193,6 +200,10 @@ public:
         addBtn (clearBtn, "RENSA", U ("Töm biblioteket."));
         addBtn (ventilBtn, U ("HÄMTA VENTIL"), U ("Läs in VENTILs senast sparade ljud som spöken (om SLINGAN inte når fram direkt)."));
         loadBtn.onClick = [this] { choose(); };
+        newDice.accent = cold;
+        newDice.setTooltip (U ("Nya spån: hackar en slumpad fil ur ditt bibliotek, eller räknar fram nytt fabriksmaterial."));
+        newDice.onClick = [this] { proc.newSounds(); };
+        addAndMakeVisible (newDice);
         factoryBtn.onClick = [this] { proc.reloadFactory(); };
         clearBtn.onClick = [this] { proc.clearLibrary(); };
         ventilBtn.onClick = [this] { proc.fetchVentilFallback(); };
@@ -213,6 +224,7 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (10, 8);
+        newDice.setBounds (getWidth() - 34, 6, 22, 22);
         r.removeFromTop (22);
         rows = r.removeFromTop (6 * 26);
         r.removeFromTop (6);
@@ -238,7 +250,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        drawPanel (g, getLocalBounds(), U ("LÅDOR"), U ("släpp ljud här"));
+        drawPanel (g, getLocalBounds(), U ("LÅDOR"), {});
         auto r = rows;
         for (int b = 0; b < kAllBoxes; ++b)
         {
@@ -287,6 +299,7 @@ private:
     SpanProcessor& proc;
     View view;
     juce::TextButton loadBtn, factoryBtn, clearBtn, ventilBtn;
+    DiceButton newDice;
     ParamToggle radio;
     ParamCombo radioTakt, spokeSrc;
     MiniKnob kanal;
@@ -449,6 +462,12 @@ public:
         backBtn.setTooltip (U ("Stega bakåt genom de 16 senaste varianterna. Inget går förlorat."));
         backBtn.onClick = [this] { proc.back(); };
         addAndMakeVisible (backBtn);
+        allBtn.setColour (juce::TextButton::buttonColourId, sodium.withAlpha (0.3f));
+        allBtn.setTooltip (U ("Slumpa allt: tonart, groove, färg och alla spår, inom gränser som låter bra. ÅNGRA tar tillbaka."));
+        allBtn.onClick = [this] { proc.randomiseAll(); };
+        undoBtn.setTooltip (U ("Tillbaka till hur det var före senaste slumpen eller presetet."));
+        undoBtn.onClick = [this] { proc.undo(); };
+        addAndMakeVisible (allBtn); addAndMakeVisible (undoBtn);
 
         for (int i = 0; i < kLanes; ++i)
         {
@@ -484,9 +503,11 @@ public:
         bageLen.setBounds (512, 66, 88, 24);
         ettan.setBounds (606, 66, 88, 24);
         alder.setBounds (700, 66, 86, 24);
-        nextBtn.setBounds (812, 12, 176, 50);
-        backBtn.setBounds (812, 68, 84, 26);
-        energyArea = { 902, 68, 86, 26 };
+        nextBtn.setBounds (812, 10, 176, 36);
+        allBtn.setBounds (812, 50, 110, 20);
+        undoBtn.setBounds (926, 50, 62, 20);
+        backBtn.setBounds (812, 74, 84, 24);
+        energyArea = { 902, 74, 86, 24 };
         int y = 106;
         for (auto& s : strips) { s->setBounds (8, y, 784, 52); y += 52; }
         boxes.setBounds (798, 106, 194, 416);
@@ -523,6 +544,7 @@ private:
         }
         const int cp = proc.currentPreset.load();
         if (cp >= 0 && presetBox.getSelectedId() != cp + 1) presetBox.setSelectedId (cp + 1, juce::dontSendNotification);
+        undoBtn.setEnabled (proc.canUndo());
     }
 
     void chooseGroove()
@@ -537,7 +559,7 @@ private:
     Logo logo;
     juce::ComboBox presetBox;
     ParamCombo tonart, skala, dna, bageLen, ettan, alder;
-    juce::TextButton egenBtn, nextBtn, backBtn;
+    juce::TextButton egenBtn, nextBtn, backBtn, allBtn { "SLUMPA ALLT" }, undoBtn { juce::String::fromUTF8 ("ÅNGRA") };
     Knob svang, bage, glid, skiva, band, ut;
     std::array<std::unique_ptr<LaneStrip>, kLanes> strips;
     BoxesPanel boxes;

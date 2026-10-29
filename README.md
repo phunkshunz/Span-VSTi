@@ -48,6 +48,7 @@ SPÅN ersätter MASUGN i det här repot. Gamla MASUGN ligger kvar i plugin-mappe
 | **Golvgaranti** | Kick och bas i fas, sidechain, mono under 120 Hz, limiter vid −0,3 dBFS, och Lyssnaren som städar när det blir trångt. |
 | **Färg** | ÅLDER (NY, S950, SP-1200, MPC60), SKIVA och BAND. |
 | **SLINGAN** | Ljud tillbaka från VENTIL som spöken. |
+| **Slump** | En tärning på varje spår (nya inställningar och nytt mönster), en tärning på LÅDOR (nya spån), SLUMPA ALLT och ÅNGRA. Slumpen håller sig alltid inom gränser som passar spåret. |
 | **64 presets** | PERLON, PLAYHOUSE, KOMPAKT, TRAPEZ, MINUS, ROMINIMAL, DUB och MASKINHALLEN. |
 
 ## Bygga själv

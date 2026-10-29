@@ -38,6 +38,13 @@ public:
     void nextAll();
     void nextLane (int lane);
     void back();
+
+    // Slump och ångra
+    void randomiseLane (int lane);
+    void randomiseAll();
+    void newSounds();          // nya spån: en slumpad fil ur biblioteket, eller nytt fabriksmaterial
+    bool undo();
+    bool canUndo() const { return ! undoStack.empty(); }
     void bookmark();
     void recall (int index);
 
@@ -60,6 +67,8 @@ public:
     int bookmarkCount() const { return nextBookmark.load(); }
 
 private:
+    void pushUndo();
+    std::vector<juce::ValueTree> undoStack;
     void timerCallback() override;
     void installBank (std::shared_ptr<sp::Bank> b);
     std::shared_ptr<sp::Bank> currentBank() const { const juce::ScopedLock sl (bankLock); return bank; }

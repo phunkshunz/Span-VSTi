@@ -285,3 +285,32 @@ public:
 private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
 };
+
+// Tärning: slumpknapp. Ritar en tärning med prickar (ingen font behövs).
+class DiceButton : public juce::Button
+{
+public:
+    explicit DiceButton (const juce::String& tip = {}) : juce::Button ("slump") { setTooltip (tip); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    juce::Colour accent = ArmColours::sodium;
+    int face = 5;
+    void clicked() override { face = 1 + juce::Random::getSystemRandom().nextInt (6); }
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        using namespace ArmColours;
+        auto r = getLocalBounds().toFloat().reduced (1.0f);
+        const float s = std::min (r.getWidth(), r.getHeight());
+        auto b = juce::Rectangle<float> (s, s).withCentre (r.getCentre());
+        g.setColour (down ? accent : (over ? accent.withAlpha (0.35f) : raised));
+        g.fillRoundedRectangle (b, s * 0.22f);
+        g.setColour (over || down ? accent : line2);
+        g.drawRoundedRectangle (b.reduced (0.5f), s * 0.22f, 1.0f);
+        g.setColour (down ? ArmColours::ground : (over ? ArmColours::text : accent));
+        const float d = s * 0.17f;
+        auto dot = [&] (float x, float y) { g.fillEllipse (b.getX() + b.getWidth() * x - d * 0.5f, b.getY() + b.getHeight() * y - d * 0.5f, d, d); };
+        const int f = face;
+        if (f % 2 == 1) dot (0.5f, 0.5f);
+        if (f >= 2) { dot (0.27f, 0.27f); dot (0.73f, 0.73f); }
+        if (f >= 4) { dot (0.73f, 0.27f); dot (0.27f, 0.73f); }
+        if (f == 6) { dot (0.27f, 0.5f); dot (0.73f, 0.5f); }
+    }
+};

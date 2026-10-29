@@ -325,6 +325,7 @@ void SpanProcessor::applyPreset (int index)
     if (index < 0 || index >= (int) all.size()) return;
     const auto& pr = all[(size_t) index];
     static const juce::StringArray keep { "ut", "radio", "radiotakt", "spokekalla", "slingakanal", "guldmin", "foljmidi" };
+    pushUndo();
     for (auto* prm : getParameters())
         if (auto* a = dynamic_cast<juce::RangedAudioParameter*> (prm))
             if (! keep.contains (a->paramID))
@@ -346,6 +347,101 @@ void SpanProcessor::bookmark()
     nextBookmark.store (i + 1);
 }
 void SpanProcessor::recall (int index) { engine.push ({ Cmd::Recall, 0, 0, index }); }
+
+// ------------------------------------------------------------ slump och ångra
+void SpanProcessor::pushUndo()
+{
+    undoStack.push_back (apvts.copyState());
+    if (undoStack.size() > 24) undoStack.erase (undoStack.begin());
+}
+
+bool SpanProcessor::undo()
+{
+    if (undoStack.empty()) return false;
+    apvts.replaceState (undoStack.back());
+    undoStack.pop_back();
+    engine.push ({ Cmd::Back });   // mönstren tillbaka också
+    currentPreset.store (-1);
+    return true;
+}
+
+// Slumpa ett spår inom gränser som passar dess roll, och ge det ett nytt mönster.
+static void randomLaneParams (SpanProcessor& p, int lane, juce::Random& r)
+{
+    auto rnd = [&] (float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); };
+    auto set = [&] (const char* n, float v) { p.setParam (lid (lane, n), v); };
+    if (lane == LKick)
+    {
+        p.setParam ("k_ton", rnd (46.0f, 56.0f));
+        p.setParam ("k_langd", rnd (0.2f, 0.45f));
+        p.setParam ("k_klick", rnd (0.2f, 0.5f));
+        p.setParam ("k_driv", rnd (0.15f, 0.45f));
+        return;
+    }
+    if (lane == LBas)
+    {
+        set ("drift", rnd (0.1f, 0.3f)); set ("tathet", rnd (0.3f, 0.6f)); set ("farg", rnd (-0.5f, 0.1f)); set ("langd", rnd (0.25f, 0.6f));
+        set ("steg", 0.0f);
+        return;
+    }
+    const bool skew = lane == LRost || lane == LTon || lane == LSpoke;
+    set ("drift", lane == LLuft ? rnd (0.05f, 0.25f) : rnd (0.2f, 0.55f));
+    set ("tathet", lane == LLuft ? rnd (0.2f, 0.5f) : rnd (0.3f, 0.7f));
+    set ("farg", rnd (-0.4f, 0.4f));
+    static const int odd[] = { 5, 7, 9, 11, 13 };
+    set ("steg", skew && r.nextFloat() < 0.3f ? (float) odd[r.nextInt (5)] : 0.0f);
+    set ("ton", (lane == LRost || lane == LSpoke) && r.nextFloat() < 0.25f ? (float) (r.nextBool() ? -12 : -5) : 0.0f);
+    set ("langd", lane == LTick ? rnd (0.3f, 0.9f) : rnd (0.5f, 1.0f));
+    set ("bakl", lane == LSpoke ? rnd (0.3f, 0.7f) : (r.nextFloat() < 0.3f ? rnd (0.05f, 0.3f) : 0.0f));
+    set ("pan", rnd (0.2f, 0.8f));
+    set ("alder", r.nextFloat() < 0.8f ? 0.0f : (float) (1 + r.nextInt (4)));
+    set ("lada", r.nextFloat() < 0.85f ? 0.0f : (float) (1 + r.nextInt (6)));
+}
+
+void SpanProcessor::randomiseLane (int lane)
+{
+    pushUndo();
+    juce::Random r;
+    randomLaneParams (*this, lane, r);
+    currentPreset.store (-1);
+    if (lane > 0)
+        juce::Timer::callAfterDelay (60, [this, lane, weak = std::weak_ptr<int> (alive)] { if (! weak.expired()) nextLane (lane); });
+}
+
+void SpanProcessor::randomiseAll()
+{
+    pushUndo();
+    juce::Random r;
+    auto rnd = [&] (float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); };
+    setParam ("tonart", (float) r.nextInt (12));
+    setParam ("skala", (float) (r.nextFloat() < 0.8f ? r.nextInt (3) : 3 + r.nextInt (2)));
+    setParam ("dna", (float) r.nextInt (kNumDna - 1));
+    setParam ("svang", rnd (0.5f, 1.0f));
+    setParam ("glid", rnd (0.15f, 0.5f));
+    setParam ("alder", (float) r.nextInt (4));
+    setParam ("skiva", rnd (0.0f, 0.3f));
+    setParam ("band", rnd (0.1f, 0.45f));
+    setParam ("ettan", (float) r.nextInt (2));
+    for (int l = 0; l < kLanes; ++l) randomLaneParams (*this, l, r);
+    currentPreset.store (-1);
+    juce::Timer::callAfterDelay (60, [this, weak = std::weak_ptr<int> (alive)] { if (! weak.expired()) nextAll(); });
+}
+
+void SpanProcessor::newSounds()
+{
+    if (librarySize() > 0)
+    {
+        juce::File f;
+        { const juce::ScopedLock sl (libLock); f = juce::File (library[random.nextInt (library.size())]); }
+        ++busyJobs;
+        std::weak_ptr<int> weak = alive;
+        pool.addJob ([this, weak, f] { if (weak.expired()) return; chopIntoBank (f, 160, 0.5f); --busyJobs; });
+        return;
+    }
+    auto nb = factory::build ((uint32_t) random.nextInt());
+    if (auto cur = currentBank()) nb->boxes[kSpokeBox] = cur->boxes[kSpokeBox];
+    installBank (nb);
+}
 
 // ------------------------------------------------------------ läge
 void SpanProcessor::getStateInformation (juce::MemoryBlock& dest)
