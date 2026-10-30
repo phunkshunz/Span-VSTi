@@ -60,3 +60,10 @@ if(UNIX AND NOT APPLE AND TARGET Span)
     target_compile_definitions(Span PUBLIC JUCE_ALSA=0 JUCE_JACK=0
         JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XRENDER=0 JUCE_USE_XSHM=0)
 endif()
+
+# MSVC: läs källkoden som UTF-8, så att å, ä och ö blir rätt
+if(MSVC)
+    if(TARGET Span)
+        target_compile_options(Span PRIVATE /utf-8 /bigobj)
+    endif()
+endif()

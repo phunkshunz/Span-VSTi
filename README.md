@@ -1,6 +1,6 @@
 # SPÅN
 
-Mikrosamplande minimal-maskin som VST3 och AU för macOS. Phunkshunz AUDIO, serien **MASKINHALLEN**. Syskon till BETONG, FUKT, FRÄS, SMIDET, SMUTS, KOLV och **VENTIL**.
+Mikrosamplande minimal-maskin som VST3 och AU för macOS, och VST3 för Windows. Phunkshunz AUDIO, serien **MASKINHALLEN**. Syskon till BETONG, FUKT, FRÄS, SMIDET, SMUTS, KOLV och **VENTIL**.
 
 SPÅN hackar vilket ljud som helst till hundratals småbitar, *spån*, sorterar dem i lådor och bygger 90/00-tals minimal techno av dem. Den ändras lite hela tiden, så loopen hinner aldrig bli en fälla. **Du väljer, maskinen pillar.** Och det landar alltid på ettan.
 
@@ -23,6 +23,18 @@ bash ~/Downloads/SPAN/installera.command
 **Stäng Bitwig helt och starta igen.** SPÅN heter **SPAN** bland instrumenten. Kräver macOS 11 eller nyare, Intel eller Apple Silicon.
 
 SPÅN ersätter MASUGN i det här repot. Gamla MASUGN ligger kvar i plugin-mappen tills du tar bort den själv.
+
+
+## Windows
+
+https://github.com/phunkshunz/span-vsti/releases/latest/download/SPAN-Windows.zip
+
+1. Högerklicka på zip-filen och välj **Extrahera alla**.
+2. Dubbelklicka på **installera.bat** och svara **Ja** när Windows frågar om administratör.
+3. Säger Windows "Windows skyddade datorn": klicka **Mer info** och sedan **Kör ändå**.
+4. Starta om din DAW. SPAN ligger i `C:\Program Files\Common Files\VST3`.
+
+Kräver 64-bitars Windows 10 eller 11.
 
 ## Kom igång på en minut
 
