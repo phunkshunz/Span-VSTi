@@ -21,7 +21,9 @@ public:
 
 private:
     ArmLnF lnf;
+    void byggPanel();
     std::unique_ptr<SpanContent> content;
+    sprak::Knapp sprakKnapp;
     juce::TooltipWindow tips { this, 600 };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpanEditor)
 };

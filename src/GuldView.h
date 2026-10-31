@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "Guld.h"
+#include "Sprak.h"
 
 namespace mh
 {
@@ -132,12 +133,12 @@ public:
         recallBtn.onClick = [this] { recallNearest(); };
         wavBtn.makeFile = [this] { return exportWav(); };
         midiBtn.makeFile = [this] { return exportMidi(); };
-        auto saved = [this] (const juce::File& f) { status = juce::String::fromUTF8 ("Sparad: ") + f.getFileName(); statusTime = juce::Time::getMillisecondCounter(); f.revealToUser(); repaint(); };
+        auto saved = [this] (const juce::File& f) { status = sprak::trU ("Sparad: ") + f.getFileName(); statusTime = juce::Time::getMillisecondCounter(); f.revealToUser(); repaint(); };
         wavBtn.onSaved = saved; midiBtn.onSaved = saved;
-        wavBtn.setTooltip (juce::String::fromUTF8 ("Dra ut markeringen till Bitwig som wav. Klick = spara i Musik/Phunkshunz."));
-        midiBtn.setTooltip (juce::String::fromUTF8 ("Dra ut markeringen som MIDI, ett spår per SPÅN-spår."));
-        guldBtn.setTooltip (juce::String::fromUTF8 ("Sätt ett bokmärke här och nu. Mönstret sparas också."));
-        recallBtn.setTooltip (juce::String::fromUTF8 ("Spela vidare från bokmärket i markeringen."));
+        wavBtn.setTooltip (sprak::trU ("Dra ut markeringen till Bitwig som wav. Klick = spara i Musik/Phunkshunz."));
+        midiBtn.setTooltip (sprak::trU ("Dra ut markeringen som MIDI, ett spår per SPÅN-spår."));
+        guldBtn.setTooltip (sprak::trU ("Sätt ett bokmärke här och nu. Mönstret sparas också."));
+        recallBtn.setTooltip (sprak::trU ("Spela vidare från bokmärket i markeringen."));
         startTimerHz (15);
     }
 
@@ -163,14 +164,14 @@ public:
         auto title = getLocalBounds().reduced (12, 8).removeFromTop (22);
         g.setColour (pal.accent);
         g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-        g.drawText ("GULD", title.removeFromLeft (48), juce::Justification::centredLeft);
+        g.drawText (sprak::tr ("GULD"), title.removeFromLeft (48), juce::Justification::centredLeft);
         g.setColour (pal.muted);
         g.setFont (juce::FontOptions (10.5f));
         const auto cap = rec.capacity();
         const double sr = rec.sampleRate();
         const juce::String info = juce::Time::getMillisecondCounter() - statusTime < 4000 && status.isNotEmpty() ? status
-            : juce::String::fromUTF8 ("alltid på · senaste ") + juce::String ((int) std::round (cap / sr / 60.0)) + " min · markera och dra ut";
-        g.drawText (info, title, juce::Justification::centredLeft);
+            : sprak::trU ("alltid på · senaste ") + juce::String ((int) std::round (cap / sr / 60.0)) + " min · markera och dra ut";
+        g.drawText (sprak::tr (info), title, juce::Justification::centredLeft);
 
         g.setColour (pal.bg.darker (0.3f));
         g.fillRoundedRectangle (waveArea.toFloat(), 4.0f);
@@ -295,13 +296,13 @@ private:
         }
         if (best < 0)   // inget i markeringen: ta senaste
             for (int i = 0; i < numBookmarks; ++i) { const auto [pos, used] = bookmarkAt (i); if (used && (best < 0 || pos > bestPos)) { best = i; bestPos = pos; } }
-        if (best >= 0) { onRecall (best); status = juce::String::fromUTF8 ("Återkallat bokmärke"); statusTime = juce::Time::getMillisecondCounter(); }
+        if (best >= 0) { onRecall (best); status = sprak::trU ("Återkallat bokmärke"); statusTime = juce::Time::getMillisecondCounter(); }
     }
 
     GuldRecorder& rec;
     GuldPalette pal;
-    juce::TextButton guldBtn { "GULD" }, recallBtn { juce::String::fromUTF8 ("ÅTERKALLA") };
-    DragOutButton wavBtn { juce::String::fromUTF8 ("DRA UT WAV") }, midiBtn { "DRA UT MIDI" };
+    juce::TextButton guldBtn { "GULD" }, recallBtn { sprak::trU ("ÅTERKALLA") };
+    DragOutButton wavBtn { sprak::trU ("DRA UT WAV") }, midiBtn { "DRA UT MIDI" };
     juce::Rectangle<int> waveArea;
     uint64_t selFrom = 0, selTo = 0, dragStart = 0;
     bool userSelected = false;

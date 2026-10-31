@@ -1,18 +1,19 @@
 #include "PluginEditor.h"
 #include "GuldView.h"
+#include "Sprak.h"
 
 using namespace sp;
 using namespace ArmColours;
 
 namespace
 {
-juce::String U (const char* s) { return juce::String::fromUTF8 (s); }
+juce::String U (const char* s) { return sprak::trU (s); }
 
 void label (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& t, juce::Colour c = muted, float size = 9.5f, juce::Justification j = juce::Justification::centredLeft)
 {
     g.setColour (c);
     g.setFont (juce::FontOptions (size, juce::Font::bold));
-    g.drawText (t, r, j, false);
+    g.drawText (sprak::tr (t), r, j, false);
 }
 
 // ---------------------------------------------------------------- loggan
@@ -28,9 +29,9 @@ public:
         g.drawText (U ("SPÅN"), r.removeFromTop (48), juce::Justification::centredLeft);
         g.setColour (muted);
         g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-        g.drawText ("MASKINHALLEN", r.removeFromTop (12), juce::Justification::centredLeft);
+        g.drawText (sprak::tr ("MASKINHALLEN"), r.removeFromTop (12), juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (9.0f));
-        g.drawText ("Phunkshunz AUDIO", r.removeFromTop (12), juce::Justification::centredLeft);
+        g.drawText (sprak::tr ("Phunkshunz AUDIO"), r.removeFromTop (12), juce::Justification::centredLeft);
         // spånstrimlor
         for (int i = 0; i < 9; ++i)
         {
@@ -158,7 +159,7 @@ public:
         g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
         juce::String info = juce::String (len) + " steg";
         if (pat.tone > 0.05f) info << U (" · ljusare"); else if (pat.tone < -0.05f) info << U (" · mörkare");
-        g.drawText (info, rollArea.reduced (6, 3), juce::Justification::topRight, false);
+        g.drawText (sprak::tr (info), rollArea.reduced (6, 3), juce::Justification::topRight, false);
         if (gain < 0.5f && lane != LKick)
         {
             g.setColour (muted.withAlpha (0.8f));
@@ -393,7 +394,7 @@ public:
         else if (lane == LBas) help = U ("STEG 0 = AUTO (mönster ur rytmbiblioteket). GLID = chansen att basen glider ett halvt tonsteg inför ett frasslut. TON flyttar hela basen.");
         else help = U ("STEG 0 = AUTO: mönster ur rytmbiblioteket. Välj 3–32 för egen polymeter (allt landar ändå på ettan). "
                        "LÅDA väljer vilka spån spåret spelar. ÅLDER ger 90/00-talets samplarfärg.");
-        g.drawFittedText (help, helpArea, juce::Justification::topLeft, 3);
+        g.drawFittedText (sprak::tr (help), helpArea, juce::Justification::topLeft, 3);
     }
 
 private:
@@ -559,24 +560,32 @@ private:
     Logo logo;
     juce::ComboBox presetBox;
     ParamCombo tonart, skala, dna, bageLen, ettan, alder;
-    juce::TextButton egenBtn, nextBtn, backBtn, allBtn { "SLUMPA ALLT" }, undoBtn { juce::String::fromUTF8 ("ÅNGRA") };
+    juce::TextButton egenBtn, nextBtn, backBtn, allBtn { "SLUMPA ALLT" }, undoBtn { sprak::trU ("ÅNGRA") };
     Knob svang, bage, glid, skiva, band, ut;
     std::array<std::unique_ptr<LaneStrip>, kLanes> strips;
     BoxesPanel boxes;
     Workshop workshop;
     mh::GuldTimeline guld;
-    AboutOverlay about { U ("SPÅN"), U ("svarven i Maskinhallen") };
+    AboutOverlay about { U ("SPÅN"), U ("svarven i Maskinhallen") + " · v1.1" };
     juce::Rectangle<int> energyArea;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
 // ---------------------------------------------------------------- editorn
-SpanEditor::SpanEditor (SpanProcessor& p) : AudioProcessorEditor (p), proc (p)
+SpanEditor::SpanEditor (SpanProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
     setLookAndFeel (&lnf);
-    content = std::make_unique<SpanContent> (p);
-    addAndMakeVisible (*content);
-    content->setBounds (0, 0, kW, kH);
+    sprak::laddaOm();
+    byggPanel();
+    sprakKnapp.accent = sodium;
+    sprakKnapp.onClick = [this]
+    {
+        sprak::sattEngelska (! sprak::engelska());
+        // bygg om panelen efter klicket, aldrig mitt i det
+        juce::Component::SafePointer<SpanEditor> self (this);
+        juce::MessageManager::callAsync ([self] { if (self != nullptr) self->byggPanel(); });
+    };
+    addAndMakeVisible (sprakKnapp);
     setResizable (true, true);
     setResizeLimits (kW * 3 / 4, kH * 3 / 4, kW * 3 / 2, kH * 3 / 2);
     getConstrainer()->setFixedAspectRatio ((double) kW / kH);
@@ -585,10 +594,25 @@ SpanEditor::SpanEditor (SpanProcessor& p) : AudioProcessorEditor (p), proc (p)
 
 SpanEditor::~SpanEditor() { setLookAndFeel (nullptr); }
 
+void SpanEditor::byggPanel()
+{
+    content.reset();
+    content = std::make_unique<SpanContent> (proc);
+    sprak::oversattAllt (*content);
+    addAndMakeVisible (*content);
+    content->setBounds (0, 0, kW, kH);
+    sprakKnapp.toFront (false);
+    sprakKnapp.repaint();
+    if (getWidth() > 0) resized();
+}
+
 void SpanEditor::resized()
 {
     const float s = (float) getWidth() / (float) kW;
     content->setTransform (juce::AffineTransform::scale (s));
+    // SV | EN, i samma skala som panelen
+    sprakKnapp.setTransform (juce::AffineTransform::scale (s));
+    sprakKnapp.setBounds (14 + 118, 10 + 56, 38, 14);
 }
 
 bool SpanEditor::isInterestedInFileDrag (const juce::StringArray& files)
