@@ -108,6 +108,46 @@ jobs:
           name: SPAN-Windows
           path: dist/SPAN-Windows.zip
 
+  linux:
+    needs: manual
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installera beroenden
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libwebkit2gtk-4.0-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Konfigurera
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Bygg
+        run: cmake --build build --config Release --target Span_VST3 Span_LV2 -j 4
+
+      - name: Hämta manualen
+        uses: actions/download-artifact@v4
+        with:
+          name: SPAN-Manual
+          path: dist/SPAN
+
+      - name: Paketera
+        run: |
+          mkdir -p dist/SPAN
+          for t in Span; do
+            cp -R build/${t}_artefacts/Release/VST3/*.vst3 dist/SPAN/
+            cp -R build/${t}_artefacts/Release/LV2/*.lv2 dist/SPAN/
+          done
+          cp scripts/installera-linux.sh dist/SPAN/
+          chmod +x dist/SPAN/installera-linux.sh
+          cd dist && zip -r -y SPAN-Linux.zip SPAN
+
+      - name: Ladda upp
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPAN-Linux
+          path: dist/SPAN-Linux.zip
+
   # Varje bygge på main blir en release, så att
   # .../releases/latest/download/SPAN-macOS.zip alltid ger senaste versionen.
   release:

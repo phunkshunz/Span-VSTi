@@ -18,6 +18,11 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# Linux: bygg även LV2
+set(PHZ_EXTRA_FORMATS "")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(PHZ_EXTRA_FORMATS LV2)
+endif()
 juce_add_plugin(Span
     COMPANY_NAME "Phunkshunz AUDIO"
     PRODUCT_NAME "SPAN"
@@ -32,7 +37,8 @@ juce_add_plugin(Span
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Instrument Sampler Drum
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
-    FORMATS VST3 AU Standalone)
+    LV2URI "https://phunkshunz.github.io/lv2/Span"
+    FORMATS VST3 AU Standalone ${PHZ_EXTRA_FORMATS})
 
 target_sources(Span
     PRIVATE
