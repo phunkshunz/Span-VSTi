@@ -1,6 +1,6 @@
 #pragma once
 
-// SPÅN: svensk text -> engelsk text. Nyckeln skrivs exakt som i koden.
+// SPAN: svensk text -> engelsk text. Nyckeln skrivs exakt som i koden.
 // Saknas en text här visas den svenska, så inget kan gå sönder.
 
 namespace sprak
@@ -157,6 +157,7 @@ inline constexpr Par kOrdlista[] =
     { "SLUMPA ALLT", "RANDOMIZE ALL" },
     { "ÅNGRA", "UNDO" },
     { "svarven i Maskinhallen", "the lathe in the Maskinhallen" },
+    { "SNETT", "SKEWED" },
     { "Fyrkant", "Square" },
     { "BAS", "BASS" },
     { "LUFT", "AIR" },
