@@ -152,7 +152,7 @@ jobs:
   # .../releases/latest/download/SPAN-macOS.zip alltid ger senaste versionen.
   release:
     if: always() && github.event_name == 'push' && needs.macos.result == 'success'
-    needs: [manual, macos, windows]
+    needs: [manual, macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -171,4 +171,5 @@ jobs:
           files: |
             dist/SPAN-macOS.zip
             dist/SPAN-Windows.zip
+            dist/SPAN-Linux.zip
             dist/SPAN-Manual.pdf
