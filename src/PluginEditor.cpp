@@ -638,6 +638,7 @@ SpanEditor::SpanEditor (SpanProcessor& p) : AudioProcessorEditor (&p), proc (p)
         juce::MessageManager::callAsync ([self] { if (self != nullptr) self->byggPanel(); });
     };
     addAndMakeVisible (sprakKnapp);
+    if (! SpanProcessor::isDemo) addChildComponent (licensRuta);
     setResizable (true, true);
     setResizeLimits (kW * 3 / 4, kH * 3 / 4, kW * 3 / 2, kH * 3 / 2);
     getConstrainer()->setFixedAspectRatio ((double) kW / kH);
@@ -654,6 +655,8 @@ void SpanEditor::byggPanel()
     addAndMakeVisible (*content);
     content->setBounds (0, 0, kW, kH);
     sprakKnapp.toFront (false);
+    licensRuta.texter();
+    licensRuta.toFront (false);
     sprakKnapp.repaint();
     if (getWidth() > 0) resized();
 }
@@ -665,6 +668,8 @@ void SpanEditor::resized()
     // SV | EN, i samma skala som panelen
     sprakKnapp.setTransform (juce::AffineTransform::scale (s));
     sprakKnapp.setBounds (14 + 118, 10 + 56, 38, 14);
+    licensRuta.setBounds (getLocalBounds());
+    licensRuta.toFront (false);
 }
 
 bool SpanEditor::isInterestedInFileDrag (const juce::StringArray& files)

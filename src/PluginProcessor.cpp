@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "Licens.h"
 #include "PluginEditor.h"
 
 using namespace sp;
@@ -7,6 +8,7 @@ SpanProcessor::SpanProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "SPAN", createLayout())
 {
+    if (! SpanProcessor::isDemo) licens::kontrollera(); // fullversionen: finns en giltig nyckel?
     cache.init (apvts);
     installBank (factory::build (0xfab));
     setLatencySamples (Engine::latency());
@@ -59,6 +61,8 @@ void SpanProcessor::prepareToPlay (double sampleRate, int)
 
 void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    // Ingen giltig nyckel: tyst tills maskinen låses upp
+    if (! SpanProcessor::isDemo && ! licens::upplast().load (std::memory_order_relaxed)) { buffer.clear(); midi.clear(); return; }
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     if (n == 0) return;
