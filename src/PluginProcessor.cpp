@@ -11,7 +11,30 @@ SpanProcessor::SpanProcessor()
     installBank (factory::build (0xfab));
     setLatencySamples (Engine::latency());
     slingan.open();
+    if (isDemo) { applyPreset (demoPresets().front()); undoStack.clear(); }
     startTimerHz (10);
+}
+
+const std::vector<int>& SpanProcessor::demoPresets()
+{
+    static const std::vector<int> v = []
+    {
+        std::vector<int> out;
+        juce::String last;
+        const auto& all = presets();
+        for (int i = 0; i < (int) all.size(); ++i)
+            if (all[(size_t) i].group != last) { last = all[(size_t) i].group; out.push_back (i); }
+        if (out.empty()) out.push_back (0);
+        return out;
+    }();
+    return v;
+}
+
+bool SpanProcessor::presetAllowed (int index)
+{
+    if (! isDemo) return true;
+    const auto& d = demoPresets();
+    return std::find (d.begin(), d.end(), index) != d.end();
 }
 
 SpanProcessor::~SpanProcessor()
@@ -195,6 +218,7 @@ void SpanProcessor::refreshSpoke()
 
 void SpanProcessor::addToLibrary (const juce::StringArray& paths)
 {
+    if (isDemo) return; // eget ljudbibliotek finns i fullversionen
     juce::StringArray found;
     for (const auto& p : paths)
     {
@@ -229,6 +253,7 @@ void SpanProcessor::addToLibrary (const juce::StringArray& paths)
 
 void SpanProcessor::clearLibrary()
 {
+    if (isDemo) return;
     { const juce::ScopedLock sl (libLock); library.clear(); lastName.clear(); }
     reloadFactory();
 }
@@ -242,6 +267,7 @@ void SpanProcessor::reloadFactory()
 
 void SpanProcessor::loadGroove (const juce::File& f)
 {
+    if (isDemo) return;
     std::weak_ptr<int> weak = alive;
     ++busyJobs;
     pool.addJob ([this, weak, f]
@@ -281,6 +307,7 @@ void SpanProcessor::loadGroove (const juce::File& f)
 
 void SpanProcessor::fetchVentilFallback()
 {
+    if (isDemo) return;
     const auto f = mh::Slingan::fallbackFile (slingaChannel());
     if (! f.existsAsFile()) return;
     std::weak_ptr<int> weak = alive;
@@ -322,7 +349,7 @@ void SpanProcessor::setParam (const juce::String& id, float realValue)
 void SpanProcessor::applyPreset (int index)
 {
     const auto& all = presets();
-    if (index < 0 || index >= (int) all.size()) return;
+    if (index < 0 || index >= (int) all.size() || ! presetAllowed (index)) return;
     const auto& pr = all[(size_t) index];
     static const juce::StringArray keep { "ut", "radio", "radiotakt", "spokekalla", "slingakanal", "guldmin", "foljmidi" };
     pushUndo();
@@ -357,6 +384,7 @@ void SpanProcessor::pushUndo()
 
 bool SpanProcessor::undo()
 {
+    if (isDemo) return false;
     if (undoStack.empty()) return false;
     apvts.replaceState (undoStack.back());
     undoStack.pop_back();
@@ -400,6 +428,7 @@ static void randomLaneParams (SpanProcessor& p, int lane, juce::Random& r)
 
 void SpanProcessor::randomiseLane (int lane)
 {
+    if (isDemo) return;
     pushUndo();
     juce::Random r;
     randomLaneParams (*this, lane, r);
@@ -410,6 +439,7 @@ void SpanProcessor::randomiseLane (int lane)
 
 void SpanProcessor::randomiseAll()
 {
+    if (isDemo) return;
     pushUndo();
     juce::Random r;
     auto rnd = [&] (float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); };
@@ -429,6 +459,7 @@ void SpanProcessor::randomiseAll()
 
 void SpanProcessor::newSounds()
 {
+    if (isDemo) return;
     if (librarySize() > 0)
     {
         juce::File f;
@@ -465,6 +496,7 @@ void SpanProcessor::getStateInformation (juce::MemoryBlock& dest)
 
 void SpanProcessor::setStateInformation (const void* data, int size)
 {
+    if (isDemo) return; // demon sparar inget
     auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
     auto t = juce::ValueTree::fromXml (*xml);

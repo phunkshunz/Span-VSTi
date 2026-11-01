@@ -29,7 +29,9 @@ public:
         g.drawText (U ("SPÅN"), r.removeFromTop (48), juce::Justification::centredLeft);
         g.setColour (muted);
         g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-        g.drawText (sprak::tr ("MASKINHALLEN"), r.removeFromTop (12), juce::Justification::centredLeft);
+        if (SpanProcessor::isDemo) g.setColour (sodium);
+        g.drawText (SpanProcessor::isDemo ? sprak::tr ("DEMO · MASKINHALLEN") : sprak::tr ("MASKINHALLEN"), r.removeFromTop (12), juce::Justification::centredLeft);
+        g.setColour (muted);
         g.setFont (juce::FontOptions (9.0f));
         g.drawText (sprak::tr ("Phunkshunz AUDIO"), r.removeFromTop (12), juce::Justification::centredLeft);
         // spånstrimlor
@@ -177,6 +179,8 @@ public:
         }
     }
 
+public:
+    void lockForDemo (std::vector<juce::Component*>& l) { l.push_back (&nameBtn); l.push_back (&nextBtn); l.push_back (&dice); for (int k = 1; k < 4; ++k) l.push_back (&knobs[k]); }
 private:
     SpanProcessor& proc;
     int lane;
@@ -425,8 +429,10 @@ public:
         int itemId = 1;
         for (const auto& pr : presets())
         {
+            const int idx = itemId++;
+            if (! SpanProcessor::presetAllowed (idx - 1)) continue;
             if (pr.group != group) { group = pr.group; presetBox.addSectionHeading (group); }
-            presetBox.addItem (pr.name, itemId++);
+            presetBox.addItem (pr.name, idx);
         }
         presetBox.onChange = [this] { const int i = presetBox.getSelectedId() - 1; if (i >= 0) proc.applyPreset (i); };
         if (proc.currentPreset.load() >= 0) presetBox.setSelectedId (proc.currentPreset.load() + 1, juce::dontSendNotification);
@@ -488,7 +494,50 @@ public:
 
         addChildComponent (workshop);
         addChildComponent (about);
+        if (SpanProcessor::isDemo) setupDemo();
         startTimerHz (30);
+    }
+
+    // ---------------- demo ----------------
+    // Öppet: lägena, NÄSTA/TILLBAKA, groove-DNA, SVÄNG, BÅGE, UT, nivå och frys per spår
+    void setupDemo()
+    {
+        std::vector<juce::Component*> l { &tonart, &skala, &egenBtn, &bageLen, &ettan, &alder, &glid, &skiva, &band, &boxes, &guld };
+        for (auto& st : strips) st->lockForDemo (l);
+        demoLocked = l;
+        const auto tip = U ("Finns i fullversionen");
+        for (auto* c : demoLocked)
+        {
+            c->setEnabled (false);
+            c->setAlpha (0.35f);
+            if (auto* k = dynamic_cast<Knob*> (c)) k->slider.setTooltip (tip);
+            else if (auto* t = dynamic_cast<juce::SettableTooltipClient*> (c)) t->setTooltip (tip);
+        }
+        allBtn.setVisible (false); undoBtn.setVisible (false); // köpknappen sitter där
+        buyBtn.setButtonText (U ("KÖP FULLVERSION"));
+        buyBtn.setTooltip (U ("Lås upp allt i SPÅN: €20, eller €10 med koden jim.paa"));
+        buyBtn.setColour (juce::TextButton::buttonColourId, sodium);
+        buyBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::black);
+        buyBtn.onClick = [] { juce::URL ("https://payhip.com/b/IFrN9").launchInDefaultBrowser(); };
+        addAndMakeVisible (buyBtn);
+    }
+
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (! SpanProcessor::isDemo || about.isVisible()) return;
+        for (auto* c : demoLocked)
+        {
+            if (! c->isShowing() || c->getWidth() < 12) continue;
+            const auto b = getLocalArea (c->getParentComponent(), c->getBounds()).toFloat();
+            const float w = 8.0f, h = 6.0f;
+            juce::Rectangle<float> body (b.getRight() - w - 1.0f, b.getY() + 5.0f, w, h);
+            g.setColour (sodium);
+            g.fillRoundedRectangle (body, 1.2f);
+            juce::Path shackle;
+            shackle.addCentredArc (body.getCentreX(), body.getY(), w * 0.32f, w * 0.38f, 0.0f,
+                                   -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+            g.strokePath (shackle, juce::PathStrokeType (1.3f));
+        }
     }
 
     void resized() override
@@ -507,6 +556,7 @@ public:
         nextBtn.setBounds (812, 10, 176, 36);
         allBtn.setBounds (812, 50, 110, 20);
         undoBtn.setBounds (926, 50, 62, 20);
+        buyBtn.setBounds (812, 49, 176, 22);
         backBtn.setBounds (812, 74, 84, 24);
         energyArea = { 902, 74, 86, 24 };
         int y = 106;
@@ -561,6 +611,8 @@ private:
     juce::ComboBox presetBox;
     ParamCombo tonart, skala, dna, bageLen, ettan, alder;
     juce::TextButton egenBtn, nextBtn, backBtn, allBtn { "SLUMPA ALLT" }, undoBtn { sprak::trU ("ÅNGRA") };
+    juce::TextButton buyBtn;
+    std::vector<juce::Component*> demoLocked;
     Knob svang, bage, glid, skiva, band, ut;
     std::array<std::unique_ptr<LaneStrip>, kLanes> strips;
     BoxesPanel boxes;

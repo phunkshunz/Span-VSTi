@@ -23,12 +23,26 @@ set(PHZ_EXTRA_FORMATS "")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(PHZ_EXTRA_FORMATS LV2)
 endif()
+# DEMO: cmake -DSPAN_DEMO=ON ger SPAN-DEMO, ett eget plugin som kan ligga bredvid fullversionen
+option(SPAN_DEMO "Bygg demoversionen" OFF)
+if(SPAN_DEMO)
+    set(SPAN_PRODUCT "SPAN-DEMO")
+    set(SPAN_BUNDLE "com.phunkshunz.spandemo")
+    set(SPAN_CODE Sndm)
+    set(SPAN_LV2 "https://phunkshunz.github.io/lv2/SpanDemo")
+else()
+    set(SPAN_PRODUCT "SPAN")
+    set(SPAN_BUNDLE "com.phunkshunz.span")
+    set(SPAN_CODE Span)
+    set(SPAN_LV2 "https://phunkshunz.github.io/lv2/Span")
+endif()
+
 juce_add_plugin(Span
     COMPANY_NAME "Phunkshunz AUDIO"
-    PRODUCT_NAME "SPAN"
-    BUNDLE_ID "com.phunkshunz.span"
+    PRODUCT_NAME "${SPAN_PRODUCT}"
+    BUNDLE_ID "${SPAN_BUNDLE}"
     PLUGIN_MANUFACTURER_CODE Phnk
-    PLUGIN_CODE Span
+    PLUGIN_CODE ${SPAN_CODE}
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
@@ -37,13 +51,17 @@ juce_add_plugin(Span
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Instrument Sampler Drum
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
-    LV2URI "https://phunkshunz.github.io/lv2/Span"
+    LV2URI "${SPAN_LV2}"
     FORMATS VST3 AU Standalone ${PHZ_EXTRA_FORMATS})
 
 target_sources(Span
     PRIVATE
         src/PluginProcessor.cpp
         src/PluginEditor.cpp)
+
+if(SPAN_DEMO)
+    target_compile_definitions(Span PUBLIC SPAN_DEMO=1)
+endif()
 
 target_compile_definitions(Span
     PUBLIC

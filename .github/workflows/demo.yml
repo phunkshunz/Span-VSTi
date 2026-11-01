@@ -1,0 +1,123 @@
+name: Bygg SPAN-DEMO
+
+# Startas för hand (Actions > Bygg SPAN-DEMO > Run workflow).
+# Zipparna hamnar som artefakter och läggs sedan upp som gratis nedladdning
+# i den publika repon maskinhallen. Inga releaser här, betalversionen syns aldrig.
+on:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Konfigurera
+        run: >
+          cmake -B build
+          -DSPAN_DEMO=ON
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Bygg
+        run: cmake --build build --config Release -j 3
+
+      - name: Paketera
+        run: |
+          ART=build/Span_artefacts/Release
+          D=dist/SPAN-DEMO
+          mkdir -p $D
+          cp -R "$ART/VST3/SPAN-DEMO.vst3" $D/
+          cp -R "$ART/AU/SPAN-DEMO.component" $D/
+          cp -R "$ART/Standalone/SPAN-DEMO.app" $D/
+          sed 's/SPAN\./SPAN-DEMO./g; s/Installerar SPAN/Installerar SPAN-DEMO/; s/Klart! SPAN/Klart! SPAN-DEMO/' scripts/installera.command > $D/installera.command
+          chmod +x $D/installera.command
+          for b in $D/SPAN-DEMO.vst3 $D/SPAN-DEMO.component $D/SPAN-DEMO.app; do
+            codesign --force --deep --sign - "$b"
+          done
+          cd dist && ditto -c -k --keepParent SPAN-DEMO SPAN-DEMO-macOS.zip
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPAN-DEMO-macOS
+          path: dist/SPAN-DEMO-macOS.zip
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Konfigurera
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64 -DSPAN_DEMO=ON
+
+      - name: Bygg
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Paketera
+        shell: pwsh
+        run: |
+          $ART = "build/Span_artefacts/Release"
+          New-Item -ItemType Directory -Force dist/SPAN-DEMO | Out-Null
+          Copy-Item -Recurse "$ART/VST3/SPAN-DEMO.vst3" dist/SPAN-DEMO/
+          Copy-Item "$ART/Standalone/SPAN-DEMO.exe" dist/SPAN-DEMO/
+          (Get-Content scripts/installera.bat) -replace 'SPAN\.vst3', 'SPAN-DEMO.vst3' -replace 'Klart! SPAN', 'Klart! SPAN-DEMO' | Set-Content dist/SPAN-DEMO/installera.bat
+          Compress-Archive -Path dist/SPAN-DEMO -DestinationPath dist/SPAN-DEMO-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPAN-DEMO-Windows
+          path: dist/SPAN-DEMO-Windows.zip
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installera beroenden
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libwebkit2gtk-4.0-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Konfigurera
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DSPAN_DEMO=ON
+
+      - name: Bygg
+        run: cmake --build build --config Release --target Span_VST3 Span_LV2 -j 4
+
+      - name: Paketera
+        run: |
+          mkdir -p dist/SPAN-DEMO
+          cp -R build/Span_artefacts/Release/VST3/*.vst3 dist/SPAN-DEMO/
+          cp -R build/Span_artefacts/Release/LV2/*.lv2 dist/SPAN-DEMO/
+          cp scripts/installera-linux.sh dist/SPAN-DEMO/
+          chmod +x dist/SPAN-DEMO/installera-linux.sh
+          cd dist && zip -r -y SPAN-DEMO-Linux.zip SPAN-DEMO
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPAN-DEMO-Linux
+          path: dist/SPAN-DEMO-Linux.zip
+
+  # Lägger zipparna på grenen demo-zips, så att de kan flyttas till hemsidan
+  zips:
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: zips
+          merge-multiple: true
+      - name: Lägg på grenen demo-zips
+        run: |
+          cd zips && ls -la
+          for z in *.zip; do s=$(stat -c %s "$z"); if [ $s -gt 94000000 ]; then split -b 90m -d "$z" "$z.part"; rm "$z"; fi; done
+          git init -q -b demo-zips
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add .
+          git commit -q -m "SPAN-DEMO zippar från körning ${{ github.run_id }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" demo-zips

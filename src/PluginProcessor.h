@@ -6,6 +6,11 @@
 #include "Presets.h"
 #include "Slingan.h"
 
+// DEMO: byggs med -DSPAN_DEMO=ON. Samma kod, men bara några rattar öppna.
+#ifndef SPAN_DEMO
+ #define SPAN_DEMO 0
+#endif
+
 class SpanProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
@@ -19,7 +24,11 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return juce::String::fromUTF8 ("SPÅN"); }
+    static constexpr bool isDemo = SPAN_DEMO != 0;
+    const juce::String getName() const override { return juce::String::fromUTF8 (isDemo ? "SPÅN DEMO" : "SPÅN"); }
+    // Demons lägen: det första i varje grupp (index i presets())
+    static const std::vector<int>& demoPresets();
+    static bool presetAllowed (int index);
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }

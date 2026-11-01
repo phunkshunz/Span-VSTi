@@ -7,6 +7,10 @@ namespace sprak
 {
 inline constexpr Par kOrdlista[] =
 {
+    { "Finns i fullversionen", "In the full version" },
+    { "KÖP FULLVERSION", "BUY FULL VERSION" },
+    { "Lås upp allt i SPÅN: €20, eller €10 med koden jim.paa", "Unlock everything in SPÅN: €20, or €10 with code jim.paa" },
+    { "DEMO · MASKINHALLEN", "DEMO · MASKINHALLEN" },
     { "Byggt i ett båtvarv.", "Built in a boatyard." },
     { "På 90-talet låg Stockholms fetaste technoklubb i ett skramlande båtvarv. Den hette ", "In the 90s, Stockholm's phattest techno club was in a rattling boatyard. It was called " },
     { ".\n\nDär lärde jag mig hur techno ska kännas: basen som får plåten att skramla, golvet som svettas, och rytmen som hänger efter, snubblar och ändå alltid landar på ettan.\n\nNågon sa att min musik låter som ett fuktigt betonggolv. Det tog jag som ett beröm.\n\n", ".\n\nThat is where I learned how techno should feel: the bass that makes the metal sheets rattle, the floor that sweats, and the rhythm that lags behind, stumbles and still always lands on the one.\n\nSomeone said my music sounds like a damp concrete floor. I took that as a compliment.\n\n" },
