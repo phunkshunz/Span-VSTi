@@ -9,7 +9,7 @@ inline constexpr Par kOrdlista[] =
 {
     { "Finns i fullversionen", "In the full version" },
     { "KÖP FULLVERSION", "BUY FULL VERSION" },
-    { "Lås upp allt i SPÅN: €20, eller €10 med koden jim.paa", "Unlock everything in SPÅN: €20, or €10 with code jim.paa" },
+    { "Lås upp allt i SPÅN: €20, eller alla 13 maskiner för €89", "Unlock everything in SPÅN: €20, or all 13 machines for €89" },
     { "DEMO · MASKINHALLEN", "DEMO · MASKINHALLEN" },
     { "Byggt i ett båtvarv.", "Built in a boatyard." },
     { "På 90-talet låg Stockholms fetaste technoklubb i ett skramlande båtvarv. Den hette ", "In the 90s, Stockholm's phattest techno club was in a rattling boatyard. It was called " },

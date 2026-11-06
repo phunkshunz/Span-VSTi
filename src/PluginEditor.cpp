@@ -515,7 +515,7 @@ public:
         }
         allBtn.setVisible (false); undoBtn.setVisible (false); // köpknappen sitter där
         buyBtn.setButtonText (U ("KÖP FULLVERSION"));
-        buyBtn.setTooltip (U ("Lås upp allt i SPÅN: €20, eller €10 med koden jim.paa"));
+        buyBtn.setTooltip (U ("Lås upp allt i SPÅN: €20, eller alla 13 maskiner för €89"));
         buyBtn.setColour (juce::TextButton::buttonColourId, sodium);
         buyBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::black);
         buyBtn.onClick = [] { juce::URL ("https://payhip.com/b/IFrN9").launchInDefaultBrowser(); };
