@@ -28,7 +28,7 @@ jobs:
       - name: Ladda upp
         uses: actions/upload-artifact@v4
         with:
-        retention-days: 3
+          retention-days: 3
           name: SPAN-Manual
           path: dist/SPAN-Manual.pdf
 
@@ -71,7 +71,7 @@ jobs:
       - name: Ladda upp
         uses: actions/upload-artifact@v4
         with:
-        retention-days: 3
+          retention-days: 3
           name: SPAN-macOS
           path: dist/SPAN-macOS.zip
 
@@ -107,7 +107,7 @@ jobs:
       - name: Ladda upp
         uses: actions/upload-artifact@v4
         with:
-        retention-days: 3
+          retention-days: 3
           name: SPAN-Windows
           path: dist/SPAN-Windows.zip
 
@@ -148,7 +148,7 @@ jobs:
       - name: Ladda upp
         uses: actions/upload-artifact@v4
         with:
-        retention-days: 3
+          retention-days: 3
           name: SPAN-Linux
           path: dist/SPAN-Linux.zip
 

@@ -41,7 +41,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-        retention-days: 3
+          retention-days: 3
           name: SPAN-DEMO-macOS
           path: dist/SPAN-DEMO-macOS.zip
 
@@ -68,7 +68,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-        retention-days: 3
+          retention-days: 3
           name: SPAN-DEMO-Windows
           path: dist/SPAN-DEMO-Windows.zip
 
@@ -99,7 +99,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-        retention-days: 3
+          retention-days: 3
           name: SPAN-DEMO-Linux
           path: dist/SPAN-DEMO-Linux.zip
 
