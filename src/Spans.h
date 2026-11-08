@@ -53,7 +53,12 @@ inline void sortBox (std::vector<SpanPtr>& v)
 
 // ---------------------------------------------------------------- hackning
 // mono/stereo-ljud i godtycklig samplingsfrekvens -> spån i 48 kHz.
-inline std::vector<SpanPtr> chop (const float* inL, const float* inR, int n, double srIn, int maxSpans, uint32_t seed, int forceBox = -1)
+// KÄLLA: hur ljudet hackas. AUTO = som SPÅN 1 (exakt samma spån).
+enum Kalla { KAuto = 0, KTrummor, KSynt, KRost, KPad, KLoop, kNumKalla };
+inline const char* const kKallaNamn[] = { "AUTO", "TRUMMOR", "SYNT", "RÖST", "PAD", "LOOP" };
+
+inline std::vector<SpanPtr> chop (const float* inL, const float* inR, int n, double srIn, int maxSpans, uint32_t seed, int forceBox = -1,
+                                  int kalla = KAuto, double bpm = 124.0)
 {
     std::vector<SpanPtr> out;
     if (n < 64) return out;
@@ -70,13 +75,36 @@ inline std::vector<SpanPtr> chop (const float* inL, const float* inR, int n, dou
         R[(size_t) i] = inR[a] + (inR[b] - inR[a]) * f;
         M[(size_t) i] = 0.5f * (L[(size_t) i] + R[(size_t) i]);
     }
-    // 2. transienter
-    OnsetDetector od; od.prepare (kInternalRate, 30.0f); od.setSensitivity (0.75f);
+    // 2. var det klipps: transienter (eller ett rutnät för PAD och LOOP)
+    float sens = 0.75f, minMs = 5.0f, maxS = 0.4f, cutA = 0.12f, cutB = 0.23f;
+    switch (kalla)
+    {
+        case KTrummor: sens = 0.85f; maxS = 0.25f; cutA = 0.08f; cutB = 0.14f; break;
+        case KSynt:    sens = 0.55f; minMs = 30.0f; maxS = 0.8f; cutA = 0.3f; cutB = 0.45f; break;
+        case KRost:    sens = 0.6f;  minMs = 20.0f; maxS = 0.6f; cutA = 0.18f; cutB = 0.35f; break;
+        case KPad:     minMs = 80.0f; maxS = 0.6f; cutA = 0.2f; cutB = 0.4f; break;
+        case KLoop:    minMs = 40.0f; maxS = 2.0f; break;
+        default: break;
+    }
     std::vector<int> cuts { 0 };
-    for (int i = 0; i < m; ++i) if (od.tick (M[(size_t) i]) > 0.0f) cuts.push_back (std::max (0, i - 48));
+    if (kalla == KLoop)
+    {
+        // åttondelar i värdens tempo, räknat från första slaget
+        OnsetDetector od; od.prepare (kInternalRate, 30.0f); od.setSensitivity (0.75f);
+        int first = 0;
+        for (int i = 0; i < m; ++i) if (od.tick (M[(size_t) i]) > 0.0f) { first = std::max (0, i - 48); break; }
+        const double step = kInternalRate * 60.0 / std::clamp (bpm, 40.0, 300.0) / 2.0;
+        if (first > 0) cuts.push_back (first);
+        for (double c = first + step; c < m; c += step) cuts.push_back ((int) c);
+    }
+    else if (kalla != KPad)
+    {
+        OnsetDetector od; od.prepare (kInternalRate, 30.0f); od.setSensitivity (sens);
+        for (int i = 0; i < m; ++i) if (od.tick (M[(size_t) i]) > 0.0f) cuts.push_back (std::max (0, i - 48));
+    }
     cuts.push_back (m);
-    // 3. dela upp långa bitar (max 400 ms), minsta 5 ms
-    const int minLen = (int) (0.005f * kInternalRate), maxLen = (int) (0.4f * kInternalRate);
+    // 3. dela upp långa bitar, minsta längd per KÄLLA
+    const int minLen = (int) (minMs * 0.001f * kInternalRate), maxLen = (int) (maxS * kInternalRate);
     Rng rng (seed);
     std::vector<std::pair<int, int>> segs;
     for (size_t c = 0; c + 1 < cuts.size(); ++c)
@@ -85,7 +113,7 @@ inline std::vector<SpanPtr> chop (const float* inL, const float* inR, int n, dou
         const int e = cuts[c + 1];
         while (e - a > maxLen)
         {
-            const int len = (int) (kInternalRate * (0.12f + 0.23f * rng.uni()));
+            const int len = (int) (kInternalRate * (cutA + cutB * rng.uni()));
             int cut = std::min (e, a + len);
             // nollgenomgång i närheten
             for (int k = 0; k < 400 && cut + k < e - 1; ++k)
@@ -112,7 +140,9 @@ inline std::vector<SpanPtr> chop (const float* inL, const float* inR, int n, dou
         auto s = std::make_shared<Span>();
         s->l.assign (L.begin() + a, L.begin() + e);
         s->r.assign (R.begin() + a, R.begin() + e);
-        const int fadeIn = std::min (len / 4, 48), fadeOut = std::min (len / 3, 144);
+        const bool soft = kalla == KPad;   // PAD: långa, mjuka kanter så kornen flyter ihop
+        const int fadeIn = soft ? len / 4 : std::min (len / 4, kalla == KSynt || kalla == KRost ? 96 : 48);
+        const int fadeOut = soft ? len / 3 : std::min (len / 3, kalla == KAuto || kalla == KTrummor ? 144 : 480);
         for (int i = 0; i < fadeIn; ++i) { const float g = (float) i / fadeIn; s->l[(size_t) i] *= g; s->r[(size_t) i] *= g; }
         for (int i = 0; i < fadeOut; ++i) { const float g = (float) i / fadeOut; s->l[(size_t) (len - 1 - i)] *= g; s->r[(size_t) (len - 1 - i)] *= g; }
         // jämn nivå
@@ -121,12 +151,36 @@ inline std::vector<SpanPtr> chop (const float* inL, const float* inR, int n, dou
         const float g = std::min (0.85f / pk, 0.22f / std::max (rms, 1.0e-4f));
         for (int i = 0; i < len; ++i) { s->l[(size_t) i] *= g; s->r[(size_t) i] *= g; }
         const auto f = analyse (M.data() + a, len, kInternalRate);
-        s->box = forceBox >= 0 ? forceBox : classify (f);
+        int bx = classify (f);
+        const bool tonal = f.f0 > 0 && f.periodicity > 0.6f;
+        if (kalla == KSynt && tonal) bx = kTon;
+        else if (kalla == KRost && f.f0 > 0 && f.periodicity > 0.45f) bx = kRost;
+        else if (kalla == KPad) bx = tonal ? kTon : kBrus;
+        s->box = forceBox >= 0 ? forceBox : bx;
         s->bright = clampf (f.hfRatio * 1.6f + f.flatness * 0.6f, 0.0f, 1.0f);
         if (f.f0 > 0 && f.periodicity > 0.6f) s->midi = 69.0f + 12.0f * std::log2 (f.f0 / 440.0f);
         out.push_back (s);
     }
     return out;
+}
+
+// ÄTA: blanda in nya spån i de fem lådorna. Byter ut en andel slumpade spån i varje låda
+// som fick minst tre nya, så att lådan sakta blir något nytt utan att tappa sin karaktär.
+inline int mixInto (Bank& bank, const std::vector<SpanPtr>& spans, float fraction, uint32_t seed)
+{
+    int changed = 0;
+    Rng rng (seed);
+    for (int b = 0; b < kNumBoxes; ++b)
+    {
+        std::vector<SpanPtr> fresh;
+        for (auto& s : spans) if (s->box == b) fresh.push_back (s);
+        auto& v = bank.boxes[(size_t) b];
+        if (fresh.size() < 3 || v.empty()) continue;
+        const int want = std::min ((int) fresh.size(), std::max (1, (int) std::lround (fraction * (float) v.size())));
+        for (int k = 0; k < want; ++k) { v[(size_t) rng.below ((int) v.size())] = fresh[(size_t) k]; ++changed; }
+        sortBox (v);
+    }
+    return changed;
 }
 
 // ---------------------------------------------------------------- fabriken

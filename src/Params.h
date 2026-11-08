@@ -20,7 +20,8 @@ inline juce::StringArray laneAgeNames() { return { "GLOBAL", "NY", "MJUK 12", "G
 inline juce::StringArray boxNames() { return { "AUTO", "KLICK", "TICK", u8 ("RÖST"), "TON", "BRUS", u8 ("SPÖKE") }; }
 inline juce::StringArray radioNames() { return { "4 TAKTER", "8 TAKTER", "16 TAKTER", "32 TAKTER" }; }
 inline int radioBars (int i) { static const int m[] = { 4, 8, 16, 32 }; return m[juce::jlimit (0, 3, i)]; }
-inline juce::StringArray spokeSourceNames() { return { "EGET", "VENTIL", u8 ("BÅDA") }; }
+inline juce::StringArray spokeSourceNames() { return { "EGET", "VENTIL", u8 ("BÅDA"), "SIDOKEDJA" }; }
+inline juce::StringArray kallaNames() { juce::StringArray a; for (auto* n : kKallaNamn) a.add (juce::String::fromUTF8 (n)); return a; }
 inline juce::StringArray guldNames() { return { "5 MIN", "10 MIN", "20 MIN" }; }
 inline int guldMinutes (int i) { static const int m[] = { 5, 10, 20 }; return m[juce::jlimit (0, 2, i)]; }
 
@@ -74,6 +75,11 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     addF ("slingakanal", "Slinga-kanal", { 1.0f, 4.0f, 1.0f }, 1.0f, [] (float v, int) { return String (juce::roundToInt (v)); });
     addB ("foljmidi", u8 ("Följ MIDI"), true);
     addC ("guldmin", "GULD-minuter", guldNames(), 1);
+    // SPÅN 2
+    addC ("kalla", u8 ("Källa"), kallaNames(), 0);
+    addF ("svar", "Svar", { 0.0f, 1.0f }, 0.0f, pct);
+    addF ("ata", u8 ("Äta"), { 0.0f, 1.0f }, 0.0f, pct);
+    addB ("midispel", "Spela MIDI", false);
 
     addF ("k_ton", "Kick ton", { 38.0f, 72.0f, 0.1f }, 50.0f, [] (float v, int) { return String (juce::roundToInt (v)) + " Hz"; });
     addF ("k_langd", u8 ("Kick längd"), { 0.0f, 1.0f }, 0.32f, pct);
@@ -111,8 +117,8 @@ struct ParamCache
     void init (juce::AudioProcessorValueTreeState& s)
     {
         static const char* globals[] = { "tonart", "skala", "dna", "svang", "bage", "bagelangd", "ettan", "alder", "skiva", "band", "glid", "ut",
-                                         "foljmidi", "k_ton", "k_langd", "k_klick", "k_driv" };
-        for (int i = 0; i < 17; ++i) g[i] = s.getRawParameterValue (globals[i]);
+                                         "foljmidi", "k_ton", "k_langd", "k_klick", "k_driv", "svar" };
+        for (int i = 0; i < 18; ++i) g[i] = s.getRawParameterValue (globals[i]);
         static const char* ln[] = { "niva", "drift", "tathet", "farg", "frys", "tyst", "steg", "ton", "langd", "bakl", "pan", "alder", "lada" };
         for (int i = 0; i < kLanes; ++i) for (int k = 0; k < 13; ++k) lane[i][k] = s.getRawParameterValue (lid (i, ln[k]));
     }
@@ -125,6 +131,7 @@ struct ParamCache
         p.out = juce::Decibels::decibelsToGain (g[11]->load());
         p.followMidi = g[12]->load() > 0.5f;
         p.kTon = g[13]->load(); p.kLangd = g[14]->load(); p.kKlick = g[15]->load(); p.kDriv = g[16]->load();
+        p.svar = g[17]->load();
         for (int i = 0; i < kLanes; ++i)
         {
             auto& L = p.lane[i];

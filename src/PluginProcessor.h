@@ -89,6 +89,8 @@ private:
     sp::EngineParams params;
     double freePpq = 0.0;
     juce::Array<int> held;
+    juce::AudioBuffer<float> sideBuf { 2, 8192 };
+    std::atomic<float>* midiSpel = nullptr;
 
     mutable juce::CriticalSection bankLock, libLock;
     std::shared_ptr<sp::Bank> bank;

@@ -30,6 +30,7 @@ struct EngineParams
     int bageMinutes = 10, ettanBars = 8, age = 1;
     float skiva = 0.15f, band = 0.25f, glid = 0.35f, out = 1.0f;
     bool followMidi = true;
+    float svar = 0.0f;       // SVAR: spånspåren viker undan för sidokedjan
     float kTon = 50.0f, kLangd = 0.32f, kKlick = 0.35f, kDriv = 0.3f;
     LaneParams lane[kLanes];
 };
@@ -251,6 +252,9 @@ public:
         wowDelay[0].prepare ((int) (sr * 0.02f)); wowDelay[1].prepare ((int) (sr * 0.02f));
         wow.setRate (0.55f, sr); wow.seed (31);
         duckEnv.set (0.5f, 140.0f, sr);
+        svarEnv.set (3.0f, 160.0f, sr);
+        sideRec.prepare (sampleRate, 1);
+        midiCount = 0;
         guld.prepare (sampleRate, guldMinutes);
         pendingCount = 0;
         needRebuild = true;
@@ -269,6 +273,15 @@ public:
     std::atomic<const Bank*> bank { nullptr };
     GuldRecorder guld;
     std::atomic<int> heldNote { -1 };
+    GuldRecorder sideRec;                       // SIDOKEDJA: senaste minuten av det som kommer in
+    std::atomic<float> sideLevel { 0.0f };      // för panelen
+
+    // MIDI-slag från processBlock (samma tråd som process): lane, ton (-1 = spårets eget), styrka, offset i blocket
+    void midiHit (int lane, int note, float vel, int offset)
+    {
+        if (midiCount >= (int) midiHits.size()) return;
+        midiHits[(size_t) midiCount++] = { lane, note, vel, offset };
+    }
 
     bool push (const Command& c)
     {
@@ -319,16 +332,34 @@ public:
     std::atomic<bool> isPlaying { false };
 
     // ---- ljudtråden
-    void process (const EngineParams& p, double bpm, double ppq, bool playing, float* outL, float* outR, int n)
+    void process (const EngineParams& p, double bpm, double ppq, bool playing, float* outL, float* outR, int n,
+                  const float* inL = nullptr, const float* inR = nullptr)
     {
+        // MIDI-slag blir vanliga händelser, på exakt rätt sampel
+        for (int i = 0; i < midiCount; ++i)
+        {
+            const auto& h = midiHits[(size_t) i];
+            if (pendingCount >= (int) pending.size()) break;
+            auto& e = pending[(size_t) pendingCount++];
+            e = Pending();
+            e.when = sampleClock + juce::jlimit (0, std::max (0, n - 1), h.offset);
+            e.lane = h.lane; e.vel = h.vel; e.liveNote = h.note;
+            e.step.span = lastSpan[h.lane] != 0xffff ? lastSpan[h.lane] : 0;
+            e.k16 = (int) (sampleClock & 0x7fffffff);
+            e.gateMul = (float) (sr * 60.0 / bpm / 4.0);
+        }
+        midiCount = 0;
         int done = 0;
         while (done < n)
         {
             const int m = std::min (kChunk, n - done);
             const double ppqChunk = ppq + (double) done * bpm / 60.0 / sr;
+            scL = inL != nullptr ? inL + done : nullptr;
+            scR = inR != nullptr ? inR + done : (inL != nullptr ? inL + done : nullptr);
             processChunk (p, bpm, ppqChunk, playing, outL + done, outR + done, m);
             done += m;
         }
+        scL = scR = nullptr;
     }
 
 private:
@@ -346,6 +377,7 @@ private:
         float vel = 1, semis = 0, gateMul = 1;
         bool rev = false;
         int k16 = 0;
+        int liveNote = -1;    // MIDI: spela exakt den här tonen (-1 = mönstrets ton)
     };
 
     void makeGen (const EngineParams& p, LaneGen* g) const
@@ -597,7 +629,17 @@ private:
         if (s == nullptr) return;
         float semis = lp.ton;
         int note = 60;
-        if (e.lane == LTon)
+        if (e.liveNote >= 0)
+        {
+            // MIDI-tangent: exakt den tonen, närmast spånets egen tonhöjd
+            const float target = (float) e.liveNote + lp.ton;
+            float d = s->midi > 0.0f ? target - s->midi : target - 60.0f;
+            while (d > 24.0f) d -= 12.0f;
+            while (d < -24.0f) d += 12.0f;
+            semis = d;
+            note = e.liveNote;
+        }
+        else if (e.lane == LTon)
         {
             const int deg = snapToScale (e.step.pitch, p.scale);
             const float target = 60.0f + (float) key + (float) deg;
@@ -762,6 +804,19 @@ private:
             float r = laneR[LKick][(size_t) i] + laneR[LBas][(size_t) i] * (1.0f - 0.8f * duck);
             float sl = 0, sr2 = 0;
             for (int lane = LKlick; lane < kLanes; ++lane) { sl += laneL[lane][(size_t) i]; sr2 += laneR[lane][(size_t) i]; }
+            if (scL != nullptr)
+            {
+                // SIDOKEDJA: spela in, och låt spånen svara i luckorna
+                const float a = scL[i], b = scR[i];
+                const float e2 = svarEnv.tick (std::max (std::fabs (a), std::fabs (b)));
+                scPeak = std::max (scPeak, e2);
+                if (e2 > 1.0e-5f || playing) sideRec.write (a, b);
+                if (p.svar > 0.001f)
+                {
+                    const float give = 1.0f - 0.92f * p.svar * clampf (e2 * 4.0f, 0.0f, 1.0f);
+                    sl *= give; sr2 *= give;
+                }
+            }
             const float pump = 1.0f - 0.22f * duck;
             l += sl * pump; r += sr2 * pump;
 
@@ -784,6 +839,7 @@ private:
         }
 
         sampleClock += n;
+        sideLevel.store (scPeak); scPeak *= 0.9f;
 
         // vy för GUI (seqlock)
         viewSeq.fetch_add (1, std::memory_order_release);
@@ -838,7 +894,12 @@ private:
     Limiter limiter;
     DelayLine wowDelay[2];
     SmoothRandom wow;
-    Follower duckEnv;
+    Follower duckEnv, svarEnv;
+    const float* scL = nullptr; const float* scR = nullptr;
+    float scPeak = 0.0f;
+    struct MidiHit { int lane, note; float vel; int offset; };
+    std::array<MidiHit, 128> midiHits;
+    int midiCount = 0;
 
     Roll roll;
     uint32_t masterSeed = 0x5ba11;

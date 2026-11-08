@@ -5,11 +5,17 @@
 using namespace sp;
 
 SpanProcessor::SpanProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor (BusesProperties().withInput ("Sidokedja", juce::AudioChannelSet::stereo(), false)
+                                     .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "SPAN", createLayout())
 {
+#if SPAN_TEST_UNLOCKED
+    licens::upplast().store (true);
+#else
     if (! SpanProcessor::isDemo) licens::kontrollera(); // fullversionen: finns en giltig nyckel?
+#endif
     cache.init (apvts);
+    midiSpel = apvts.getRawParameterValue ("midispel");
     installBank (factory::build (0xfab));
     setLatencySamples (Engine::latency());
     slingan.open();
@@ -49,11 +55,15 @@ SpanProcessor::~SpanProcessor()
 bool SpanProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
-    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+    if (out != juce::AudioChannelSet::stereo() && out != juce::AudioChannelSet::mono()) return false;
+    // SIDOKEDJA: av, mono eller stereo
+    const auto in = layouts.getMainInputChannelSet();
+    return in.isDisabled() || in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono();
 }
 
-void SpanProcessor::prepareToPlay (double sampleRate, int)
+void SpanProcessor::prepareToPlay (double sampleRate, int maxBlock)
 {
+    sideBuf.setSize (2, std::max (maxBlock, 512) * 2);
     engine.prepare (sampleRate, guldMinutes ((int) pv (apvts, "guldmin")));
     if (hasCustomDna) engine.setCustomDna (customDna);
     setLatencySamples (Engine::latency());
@@ -78,17 +88,43 @@ void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         }
     bpm = juce::jlimit (40.0, 300.0, bpm);
 
+    // SPELA MIDI: C1–G1 slår an de åtta spåren, från C3 och uppåt spelas TON-spånen i tonhöjd.
+    const bool spela = midiSpel != nullptr && midiSpel->load() > 0.5f;
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
-        if (m.isNoteOn()) held.addIfNotAlreadyThere (m.getNoteNumber());
+        if (m.isNoteOn())
+        {
+            const int k = m.getNoteNumber();
+            if (spela)
+            {
+                const float vel = juce::jlimit (0.15f, 1.0f, m.getFloatVelocity());
+                if (k >= 36 && k < 36 + sp::kLanes) engine.midiHit (k - 36, -1, vel, meta.samplePosition);
+                else if (k >= 48) engine.midiHit (sp::LTon, k, vel, meta.samplePosition);
+            }
+            else held.addIfNotAlreadyThere (k);
+        }
         else if (m.isNoteOff()) held.removeFirstMatchingValue (m.getNoteNumber());
         else if (m.isAllNotesOff() || m.isAllSoundOff()) held.clear();
     }
+    if (spela) held.clear();
     int lowest = -1;
     for (auto k : held) if (lowest < 0 || k < lowest) lowest = k;
     engine.heldNote.store (lowest);
     midi.clear();
+
+    // SIDOKEDJA: kopiera ut det som kommer in innan bufferten blir utgång
+    const float* inL = nullptr; const float* inR = nullptr;
+    if (getBusCount (true) > 0 && getBus (true, 0) != nullptr && getBus (true, 0)->isEnabled())
+    {
+        auto in = getBusBuffer (buffer, true, 0);
+        const int ch = std::min (in.getNumChannels(), 2);
+        if (ch > 0 && n <= sideBuf.getNumSamples())
+        {
+            for (int c = 0; c < 2; ++c) sideBuf.copyFrom (c, 0, in, std::min (c, ch - 1), 0, n);
+            inL = sideBuf.getReadPointer (0); inR = sideBuf.getReadPointer (1);
+        }
+    }
 
     cache.read (params);
     buffer.clear();
@@ -100,11 +136,12 @@ void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         for (int s = 0; s < n; s += 2048)
         {
             const int m = std::min (2048, n - s);
-            engine.process (params, bpm, ppq + s * bpm / 60.0 / getSampleRate(), playing, L + s, tmp, m);
+            engine.process (params, bpm, ppq + s * bpm / 60.0 / getSampleRate(), playing, L + s, tmp, m,
+                            inL != nullptr ? inL + s : nullptr, inR != nullptr ? inR + s : nullptr);
             for (int i = 0; i < m; ++i) L[s + i] = 0.5f * (L[s + i] + tmp[i]);
         }
     }
-    else engine.process (params, bpm, ppq, playing, L, R, n);
+    else engine.process (params, bpm, ppq, playing, L, R, n, inL, inR);
     freePpq = ppq + n * bpm / 60.0 / getSampleRate();
 }
 
@@ -164,7 +201,8 @@ void SpanProcessor::chopIntoBank (const juce::File& f, int maxSpans, float repla
     rd->read (&buf, 0, len, 0, true, true);
     if (rd->numChannels == 1) buf.copyFrom (1, 0, buf, 0, 0, len);
     const uint32_t seed = (uint32_t) f.getFullPathName().hashCode();
-    auto spans = chop (buf.getReadPointer (0), buf.getReadPointer (1), len, rd->sampleRate, maxSpans, seed);
+    auto spans = chop (buf.getReadPointer (0), buf.getReadPointer (1), len, rd->sampleRate, maxSpans, seed, -1,
+                       (int) pv (apvts, "kalla"), engine.guld.bpm.load());
     if (spans.empty()) return;
 
     auto nb = std::make_shared<Bank> (*currentBank());
@@ -193,12 +231,20 @@ void SpanProcessor::chopIntoBank (const juce::File& f, int maxSpans, float repla
 
 void SpanProcessor::refreshSpoke()
 {
-    const int src = (int) pv (apvts, "spokekalla");   // 0 EGET, 1 VENTIL, 2 BÅDA
+    const int src = (int) pv (apvts, "spokekalla");   // 0 EGET, 1 VENTIL, 2 BÅDA, 3 SIDOKEDJA
     std::vector<float> l, r;
     double rate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
     static int toggle = 0;
     const bool useVentil = (src == 1 || (src == 2 && (++toggle & 1))) && slingan.isOpen() && slingan.isAlive (slingaChannel());
-    if (useVentil)
+    if (src == 3)
+    {
+        // SIDOKEDJA: det spår du skickar in
+        const auto w = engine.sideRec.totalWritten();
+        const uint64_t want = (uint64_t) (30.0 * engine.sideRec.sampleRate());
+        engine.sideRec.copyOut (w > want ? w - want : 0, w, l, r);
+        rate = engine.sideRec.sampleRate();
+    }
+    else if (useVentil)
     {
         slingan.readLatest (slingaChannel(), 30.0f, l, r);
         rate = mh::Slingan::kRate;
@@ -211,12 +257,22 @@ void SpanProcessor::refreshSpoke()
         rate = engine.guld.sampleRate();
     }
     if (l.size() < 4096) return;
-    auto spans = chop (l.data(), r.data(), (int) l.size(), rate, 48, (uint32_t) juce::Time::getMillisecondCounter(), kSpokeBox);
+    const int kalla = (int) pv (apvts, "kalla");
+    const double bpm = engine.guld.bpm.load();
+    const uint32_t seed = (uint32_t) juce::Time::getMillisecondCounter();
+    auto spans = chop (l.data(), r.data(), (int) l.size(), rate, 48, seed, kSpokeBox, kalla, bpm);
     if (spans.empty()) return;
     auto nb = std::make_shared<Bank> (*currentBank());
     nb->generation++;
     nb->boxes[kSpokeBox] = spans;
     sortBox (nb->boxes[kSpokeBox]);
+    // ÄTA: samma ljud sprids också ut i de fem lådorna, lite i taget
+    const float ata = pv (apvts, "ata");
+    if (ata > 0.001f && ! isDemo)
+    {
+        auto food = chop (l.data(), r.data(), (int) l.size(), rate, 64, seed ^ 0xa7a, -1, kalla, bpm);
+        mixInto (*nb, food, 0.04f + 0.21f * ata, seed ^ 0x3e);
+    }
     installBank (nb);
 }
 
@@ -327,7 +383,8 @@ void SpanProcessor::fetchVentilFallback()
             juce::AudioBuffer<float> buf (2, std::max (1, len));
             rd->read (&buf, 0, len, 0, true, true);
             if (rd->numChannels == 1) buf.copyFrom (1, 0, buf, 0, 0, len);
-            auto spans = chop (buf.getReadPointer (0), buf.getReadPointer (1), len, rd->sampleRate, 64, 0x5107e, kSpokeBox);
+            auto spans = chop (buf.getReadPointer (0), buf.getReadPointer (1), len, rd->sampleRate, 64, 0x5107e, kSpokeBox,
+                               (int) pv (apvts, "kalla"), engine.guld.bpm.load());
             if (! spans.empty())
             {
                 auto nb = std::make_shared<Bank> (*currentBank());
@@ -355,7 +412,7 @@ void SpanProcessor::applyPreset (int index)
     const auto& all = presets();
     if (index < 0 || index >= (int) all.size() || ! presetAllowed (index)) return;
     const auto& pr = all[(size_t) index];
-    static const juce::StringArray keep { "ut", "radio", "radiotakt", "spokekalla", "slingakanal", "guldmin", "foljmidi" };
+    static const juce::StringArray keep { "ut", "radio", "radiotakt", "spokekalla", "slingakanal", "guldmin", "foljmidi", "kalla", "svar", "ata", "midispel" };
     pushUndo();
     for (auto* prm : getParameters())
         if (auto* a = dynamic_cast<juce::RangedAudioParameter*> (prm))

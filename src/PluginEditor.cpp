@@ -218,10 +218,24 @@ public:
         addAndMakeVisible (radio);
         radioTakt.attach (s, "radiotakt"); addAndMakeVisible (radioTakt);
         spokeSrc.attach (s, "spokekalla"); addAndMakeVisible (spokeSrc);
-        spokeSrc.setTooltip (U ("Var spöket hämtar sina spån: ditt eget utljud, VENTIL via SLINGAN, eller båda."));
+        spokeSrc.setTooltip (U ("Var spöket hämtar sina spån: ditt eget utljud, VENTIL via SLINGAN, båda, eller sidokedjan."));
         kanal.attach (s, "slingakanal", "KANAL");
         kanal.setAccent (box (5));
         addAndMakeVisible (kanal);
+        // SPÅN 2: KÄLLA, SPELA MIDI, SVAR, ÄTA
+        kalla.attach (s, "kalla"); addAndMakeVisible (kalla);
+        kalla.setTooltip (U ("Hur nytt ljud hackas. AUTO = som förut. TRUMMOR = korta slag. SYNT och RÖST = hela toner. PAD = mjuka korn. LOOP = åttondelar i takt."));
+        midiBtn.setButtonText (U ("SPELA MIDI"));
+        midiBtn.attach (s, "midispel");
+        midiBtn.setColour (juce::TextButton::buttonOnColourId, cold);
+        midiBtn.setTooltip (U ("Spela SPÅN med tangenter. C1–G1 slår an de åtta spåren, från C3 och uppåt spelas TON-spånen i tonhöjd."));
+        addAndMakeVisible (midiBtn);
+        svar.attach (s, "svar", U ("SVAR")); svar.setAccent (cold);
+        svar.slider.setTooltip (U ("Spånen svarar i luckorna: de viker undan när sidokedjan spelar. Skicka ett spår till SPÅNs sidokedja i Bitwig."));
+        addAndMakeVisible (svar);
+        ata.attach (s, "ata", U ("ÄTA")); ata.setAccent (box (5));
+        ata.slider.setTooltip (U ("Spökets mat sprids ut i alla lådor, lite var 8:e sekund. Med SIDOKEDJA matar vilket spår som helst SPÅN. Med EGET äter SPÅN sig själv."));
+        addAndMakeVisible (ata);
     }
 
     void setView (const View& v) { view = v; repaint(); }
@@ -231,8 +245,8 @@ public:
         auto r = getLocalBounds().reduced (10, 8);
         newDice.setBounds (getWidth() - 34, 6, 22, 22);
         r.removeFromTop (22);
-        rows = r.removeFromTop (6 * 26);
-        r.removeFromTop (6);
+        rows = r.removeFromTop (6 * 20);
+        r.removeFromTop (4);
         auto row = r.removeFromTop (24);
         loadBtn.setBounds (row.removeFromLeft (row.getWidth() / 2 + 20).reduced (2, 0));
         factoryBtn.setBounds (row.reduced (2, 0));
@@ -251,6 +265,14 @@ public:
         spokeSrc.setBounds (spokeRow.withSizeKeepingCentre (spokeRow.getWidth(), 24).reduced (2, 0));
         r.removeFromTop (4);
         ventilBtn.setBounds (r.removeFromTop (24).reduced (2, 0));
+        // SPÅN 2
+        r.removeFromTop (4);
+        nyTitle = r.removeFromTop (14);
+        auto ny = r.removeFromTop (44);
+        ata.setBounds (ny.removeFromRight (40));
+        svar.setBounds (ny.removeFromRight (40));
+        kalla.setBounds (ny.removeFromTop (22).reduced (2, 0));
+        midiBtn.setBounds (ny.withTrimmedTop (2).reduced (2, 0));
     }
 
     void paint (juce::Graphics& g) override
@@ -259,7 +281,7 @@ public:
         auto r = rows;
         for (int b = 0; b < kAllBoxes; ++b)
         {
-            auto row = r.removeFromTop (26).reduced (0, 3);
+            auto row = r.removeFromTop (20).reduced (0, 2);
             const int c = view.bankCount[b];
             label (g, row.removeFromLeft (58), U (b < kNumBoxes ? mh::boxName (b) : "SPÖKE"), box (b), 10.0f);
             auto num = row.removeFromRight (34);
@@ -277,12 +299,15 @@ public:
             }
         }
         label (g, spokeTitle, U ("SPÖKETS KÄLLA · SLINGAN"), muted, 9.0f);
+        label (g, nyTitle, U ("KÄLLA · SPELA · SVAR · ÄTA"), muted, 9.0f);
+
         juce::String st;
         const int lib = proc.librarySize();
         if (proc.busyJobs.load() > 0) st = U ("hackar…");
         else if (lib > 0) st = juce::String (lib) + " filer";
         else st = U ("fabriksljud");
         if (proc.ventilAlive()) st << U ("  ·  VENTIL ✓");
+        if (proc.engine.sideLevel.load() > 0.001f) st << U ("  ·  IN ✓");
         label (g, status, st, muted, 9.5f, juce::Justification::centredRight);
     }
 
@@ -307,8 +332,10 @@ private:
     DiceButton newDice;
     ParamToggle radio;
     ParamCombo radioTakt, spokeSrc;
-    MiniKnob kanal;
-    juce::Rectangle<int> rows, status, spokeTitle;
+    MiniKnob kanal, svar, ata;
+    ParamCombo kalla;
+    ParamToggle midiBtn;
+    juce::Rectangle<int> rows, status, spokeTitle, nyTitle;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
@@ -618,7 +645,7 @@ private:
     BoxesPanel boxes;
     Workshop workshop;
     mh::GuldTimeline guld;
-    AboutOverlay about { U ("SPÅN"), U ("svarven i Maskinhallen") + " · v1.1" };
+    AboutOverlay about { U ("SPÅN"), U ("svarven i Maskinhallen") + " · v2.0" };
     juce::Rectangle<int> energyArea;
     std::unique_ptr<juce::FileChooser> chooser;
 };

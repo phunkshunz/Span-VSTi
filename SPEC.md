@@ -180,3 +180,13 @@ Varje steg ska gå att bygga och testa för sig.
 - All slump styrs av ett frö (projekt-ID + takt), så att uppspelning från samma position blir identisk.
 - Tidslinjen/rullen räknas i värdens PPQ-position, inte i egna klockor.
 - PLUGIN_CODE: `Span`, BUNDLE_ID `com.phunkshunz.span`, PRODUCT_NAME `SPÅN` (filnamn `SPAN` för säkerhets skull).
+
+## SPÅN 2 (november 2026)
+
+Allt nytt sitter längst ner i LÅDOR och är av från början, så gamla låtar låter exakt som förut (testat: AUTO hackar sampel för sampel som SPÅN 1).
+
+- **KÄLLA**: hur nytt ljud hackas, för filer, spöket och sidokedjan. AUTO (som förut), TRUMMOR (korta, täta slag), SYNT (hela toner, tonala bitar till TON), RÖST (stavelser till RÖST), PAD (långa mjuka korn till TON/BRUS), LOOP (åttondelar i värdens tempo).
+- **SIDOKEDJA**: SPÅN har en sidokedjeingång. Spökets källa SIDOKEDJA klipper spån ur det som skickas in (senaste 30 sekunderna). "IN ✓" visar att ljud kommer fram.
+- **ÄTA**: var 8:e sekund sprids spökets mat ut i de fem lådorna. 4–25 % av spånen byts i varje låda som fick minst tre nya, så lådorna behåller sin storlek och karaktär.
+- **SVAR**: spånspåren (KLICK till SPÖKE) duckas upp till 92 % när sidokedjan spelar. Kick och bas rörs aldrig. Tyst sidokedja ändrar ingenting.
+- **SPELA MIDI**: C1–G1 slår an de åtta spåren med det spån de spelar just nu, från C3 och uppåt spelas TON-spånen i tonhöjd. Sampelexakt, och fungerar även när transporten står still. I det här läget följer tonarten inte MIDI.

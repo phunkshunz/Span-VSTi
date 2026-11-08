@@ -61,6 +61,7 @@ Kräver 64-bitars Windows 10 eller 11.
 | **Färg** | ÅLDER (NY, MJUK 12, GRUS 12, VARM), SKIVA och BAND. |
 | **SLINGAN** | Ljud tillbaka från VENTIL som spöken. |
 | **Slump** | En tärning på varje spår (nya inställningar och nytt mönster), en tärning på LÅDOR (nya spån), SLUMPA ALLT och ÅNGRA. Slumpen håller sig alltid inom gränser som passar spåret. |
+| **SPÅN 2** | Längst ner i LÅDOR. **KÄLLA**: hur ljud hackas (AUTO, TRUMMOR, SYNT, RÖST, PAD, LOOP), så att synt, röst och pads blir hela toner och mjuka korn. **SIDOKEDJA**: skicka vilket spår som helst till SPÅN. **ÄTA**: spökets mat sprids ut i alla lådor, så att SPÅN äter ett annat spår eller sig själv. **SVAR**: spånen viker undan när sidokedjan spelar och svarar i luckorna. **SPELA MIDI**: C1–G1 slår an spåren, från C3 spelas TON-spånen i tonhöjd. Allt är av från början, gamla låtar låter exakt som förut. |
 | **64 presets** | SNETT, LEKSTUGA, PACKAT, LINDANS, MINSTA, ROMINIMAL, DUB och MASKINHALLEN. |
 
 ## Bygga själv

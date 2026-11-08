@@ -54,7 +54,7 @@ inline constexpr Par kOrdlista[] =
     { "RÖST", "VOICE" },
     { "SPÖKE", "GHOST" },
     { "32 TAKTER", "32 BARS" },
-    { "EGET", "CUSTOM" },
+    { "EGET", "OWN" },
     { "BÅDA", "BOTH" },
     { "Tonart", "Key" },
     { "Skala", "Scale" },
@@ -165,5 +165,18 @@ inline constexpr Par kOrdlista[] =
     { "Fyrkant", "Square" },
     { "BAS", "BASS" },
     { "LUFT", "AIR" },
+    // ---- SPÅN 2
+    { "TRUMMOR", "DRUMS" },
+    { "SYNT", "SYNTH" },
+    { "SIDOKEDJA", "SIDECHAIN" },
+    { "SPELA MIDI", "PLAY MIDI" },
+    { "SVAR", "ANSWER" },
+    { "ÄTA", "EAT" },
+    { "KÄLLA · SPELA · SVAR · ÄTA", "SOURCE · PLAY · ANSWER · EAT" },
+    { "Hur nytt ljud hackas. AUTO = som förut. TRUMMOR = korta slag. SYNT och RÖST = hela toner. PAD = mjuka korn. LOOP = åttondelar i takt.", "How new sound is chopped. AUTO = as before. DRUMS = short hits. SYNTH and VOICE = whole notes. PAD = soft grains. LOOP = eighth notes in time." },
+    { "Spela SPÅN med tangenter. C1–G1 slår an de åtta spåren, från C3 och uppåt spelas TON-spånen i tonhöjd.", "Play SPÅN from a keyboard. C1–G1 hit the eight lanes, C3 and up play the TONE chips in pitch." },
+    { "Spånen svarar i luckorna: de viker undan när sidokedjan spelar. Skicka ett spår till SPÅNs sidokedja i Bitwig.", "The chips answer in the gaps: they step aside when the sidechain plays. Send a track to SPÅN's sidechain in Bitwig." },
+    { "Spökets mat sprids ut i alla lådor, lite var 8:e sekund. Med SIDOKEDJA matar vilket spår som helst SPÅN. Med EGET äter SPÅN sig själv.", "The ghost's food spreads into all drawers, a little every 8 seconds. With SIDECHAIN any track feeds SPÅN. With OWN, SPÅN eats itself." },
+    { "Var spöket hämtar sina spån: ditt eget utljud, VENTIL via SLINGAN, båda, eller sidokedjan.", "Where the ghost gets its chips: your own output, VENTIL via SLINGAN, both, or the sidechain." },
 };
 } // namespace sprak

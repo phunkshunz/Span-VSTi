@@ -111,6 +111,25 @@ jobs:
           name: SPAN-Windows
           path: dist/SPAN-Windows.zip
 
+  # Testerna: KÄLLA, ÄTA, MIDI, SVAR och sidokedjan
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installera beroenden
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Bygg testerna
+        run: |
+          cmake -B tbuild -DCMAKE_BUILD_TYPE=Release -DSPAN_TESTS=ON
+          cmake --build tbuild --target SpanTest -j 4
+
+      - name: Kör testerna
+        run: timeout 600 ./tbuild/SpanTest_artefacts/Release/SpanTest
+
   linux:
     needs: manual
     runs-on: ubuntu-22.04
@@ -155,8 +174,8 @@ jobs:
   # Varje bygge på main blir en release, så att
   # .../releases/latest/download/SPAN-macOS.zip alltid ger senaste versionen.
   release:
-    if: always() && github.event_name == 'push' && needs.macos.result == 'success'
-    needs: [manual, macos, windows, linux]
+    if: always() && github.event_name == 'push' && needs.macos.result == 'success' && needs.test.result == 'success'
+    needs: [manual, test, macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
