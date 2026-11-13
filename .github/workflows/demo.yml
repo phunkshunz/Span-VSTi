@@ -39,12 +39,13 @@ jobs:
           cd dist && ditto -c -k --keepParent SPAN-DEMO SPAN-DEMO-macOS.zip
           ls -la
 
-      - uses: actions/upload-artifact@v4
-        with:
-          retention-days: 3
-          name: SPAN-DEMO-macOS
-          path: dist/SPAN-DEMO-macOS.zip
-
+      - name: Ladda upp till releasen demo-senaste
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view demo-senaste -R ${{ github.repository }} >/dev/null 2>&1 || gh release create demo-senaste -R ${{ github.repository }} --target ${{ github.sha }} --prerelease --title demo-senaste --notes "Byggs för hand." || sleep 10
+          gh release upload demo-senaste dist/SPAN-DEMO-macOS.zip --clobber -R ${{ github.repository }}
   windows:
     runs-on: windows-2022
     steps:
@@ -66,12 +67,13 @@ jobs:
           (Get-Content scripts/installera.bat) -replace 'SPAN\.vst3', 'SPAN-DEMO.vst3' -replace 'Klart! SPAN', 'Klart! SPAN-DEMO' | Set-Content dist/SPAN-DEMO/installera.bat
           Compress-Archive -Path dist/SPAN-DEMO -DestinationPath dist/SPAN-DEMO-Windows.zip
 
-      - uses: actions/upload-artifact@v4
-        with:
-          retention-days: 3
-          name: SPAN-DEMO-Windows
-          path: dist/SPAN-DEMO-Windows.zip
-
+      - name: Ladda upp till releasen demo-senaste
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view demo-senaste -R ${{ github.repository }} >/dev/null 2>&1 || gh release create demo-senaste -R ${{ github.repository }} --target ${{ github.sha }} --prerelease --title demo-senaste --notes "Byggs för hand." || sleep 10
+          gh release upload demo-senaste dist/SPAN-DEMO-Windows.zip --clobber -R ${{ github.repository }}
   linux:
     runs-on: ubuntu-22.04
     steps:
@@ -97,12 +99,13 @@ jobs:
           chmod +x dist/SPAN-DEMO/installera-linux.sh
           cd dist && zip -r -y SPAN-DEMO-Linux.zip SPAN-DEMO
 
-      - uses: actions/upload-artifact@v4
-        with:
-          retention-days: 3
-          name: SPAN-DEMO-Linux
-          path: dist/SPAN-DEMO-Linux.zip
-
+      - name: Ladda upp till releasen demo-senaste
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view demo-senaste -R ${{ github.repository }} >/dev/null 2>&1 || gh release create demo-senaste -R ${{ github.repository }} --target ${{ github.sha }} --prerelease --title demo-senaste --notes "Byggs för hand." || sleep 10
+          gh release upload demo-senaste dist/SPAN-DEMO-Linux.zip --clobber -R ${{ github.repository }}
   # Lägger zipparna på grenen demo-zips, så att de kan flyttas till hemsidan
   zips:
     needs: [macos, windows, linux]
