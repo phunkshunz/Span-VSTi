@@ -110,3 +110,9 @@ if(SPAN_TESTS)
     target_sources(SpanTest PRIVATE tests/span_test.cpp)
     target_sources(SpanSnapshot PRIVATE tests/gui_snapshot.cpp)
 endif()
+
+# Render the real plugin editor in CI without installing it into a DAW.
+add_executable(TelePanelCheck EXCLUDE_FROM_ALL tests/PanelCheck.cpp)
+target_include_directories(TelePanelCheck PRIVATE $<TARGET_PROPERTY:Span,INCLUDE_DIRECTORIES>)
+target_compile_definitions(TelePanelCheck PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1)
+target_link_libraries(TelePanelCheck PRIVATE Span)
