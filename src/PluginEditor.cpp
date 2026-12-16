@@ -1,3 +1,4 @@
+#include "Tele.h"
 #include "PluginEditor.h"
 #include "GuldView.h"
 #include "Sprak.h"
@@ -26,7 +27,7 @@ public:
         auto r = getLocalBounds();
         g.setColour (sodium);
         g.setFont (juce::FontOptions (44.0f, juce::Font::bold).withHorizontalScale (0.85f));
-        g.drawText (U ("SPÅN"), r.removeFromTop (48), juce::Justification::centredLeft);
+        tele::plaque(g,(r.removeFromTop (48) .withWidth(130)).toFloat().reduced(1),U ("SPÅN"));
         g.setColour (muted);
         g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
         if (SpanProcessor::isDemo) g.setColour (sodium);
@@ -596,7 +597,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (ground);
+        tele::chassis(g,getWidth(),getHeight());
         label (g, { 512, 52, 88, 14 }, U ("BÅGENS LÄNGD"));
         label (g, { 606, 52, 88, 14 }, "ETTAN");
         label (g, { 700, 52, 86, 14 }, U ("ÅLDER"));
