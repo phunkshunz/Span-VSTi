@@ -17,17 +17,22 @@ int main()
     {
         const auto height = juce::roundToInt (width / bounds->getFixedAspectRatio());
         editor->setSize (width, height);
-        bool fitted = false;
+        juce::Component* surface = nullptr;
         for (auto* child : editor->getChildren())
         {
             auto r = child->getBoundsInParent();
             if (child->isVisible() && std::abs (r.getWidth() - width) <= 3 &&
                 std::abs (r.getHeight() - height) <= 3)
-                fitted = true;
+                {
+                    if (! surface || child->getNumChildComponents() > surface->getNumChildComponents())
+                        surface = child;
+                }
         }
-        std::cout << width << " x " << height << " fitted=" << fitted << std::endl;
-        if (! fitted) return 3;
-        auto image = editor->createComponentSnapshot (editor->getLocalBounds());
+        std::cout << width << " x " << height << " fitted=" << (surface != nullptr) << std::endl;
+        if (! surface) return 3;
+        // Render the instrument itself, excluding siblings such as the activation overlay.
+        // Leave the actual editor, license state and audio path untouched.
+        auto image = surface->createComponentSnapshot (surface->getLocalBounds());
         if (! image.isValid()) return 4;
         if (width == normal.getWidth())
         {

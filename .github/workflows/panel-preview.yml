@@ -1,0 +1,25 @@
+name: Maskinhallen panel preview
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: JUCE dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libwebkit2gtk-4.0-dev libglu1-mesa-dev mesa-common-dev xvfb xauth
+      - name: Draw product panel at native resolution
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG"
+          cmake --build build --target TelePanelCheck -j 3
+          xvfb-run -a -s "-screen 0 2560x1600x24" ./build/TelePanelCheck
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panel
+          path: panel.png
+          if-no-files-found: error
