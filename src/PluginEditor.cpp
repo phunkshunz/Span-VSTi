@@ -27,7 +27,7 @@ public:
         auto r = getLocalBounds();
         g.setColour (sodium);
         g.setFont (juce::FontOptions (44.0f, juce::Font::bold).withHorizontalScale (0.85f));
-        tele::plaque(g,(r.removeFromTop (48) .withWidth(130)).toFloat().reduced(1),U ("SPÅN"));
+        tele::plaque(g,(r.removeFromTop (48) .withWidth(111)).toFloat().reduced(1),U ("SPÅN"));
         g.setColour (muted);
         g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
         if (SpanProcessor::isDemo) g.setColour (sodium);
