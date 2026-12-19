@@ -54,7 +54,7 @@ public:
     LaneStrip (SpanProcessor& p, int laneIndex, std::function<void (int)> openShop) : proc (p), lane (laneIndex), open (std::move (openShop))
     {
         nameBtn.setButtonText (U (laneName (lane)));
-        nameBtn.setColour (juce::TextButton::buttonColourId, raised);
+        nameBtn.setColour (juce::TextButton::buttonColourId, tema::paperHi);
         nameBtn.setColour (juce::TextButton::textColourOffId, ArmColours::lane (lane));
         nameBtn.setTooltip (U ("Öppna verkstaden för ") + U (laneName (lane)));
         nameBtn.onClick = [this] { open (lane); };
@@ -116,7 +116,7 @@ public:
         g.setColour (panel);
         g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5.0f);
         auto ra = rollArea.toFloat();
-        g.setColour (ground);
+        g.setColour (tema::paperHi);
         g.fillRoundedRectangle (ra, 4.0f);
 
         const auto& pat = view.cur[lane];
@@ -489,7 +489,7 @@ public:
 
         nextBtn.setButtonText (U ("NÄSTA"));
         nextBtn.setColour (juce::TextButton::buttonColourId, sodium);
-        nextBtn.setColour (juce::TextButton::textColourOffId, ground);
+        nextBtn.setColour (juce::TextButton::textColourOffId, tema::paperHi);
         nextBtn.setTooltip (U ("Ny variant av allt, med samma känsla. Frysta spår står kvar och ger känslan (ARV)."));
         nextBtn.onClick = [this] { proc.nextAll(); };
         addAndMakeVisible (nextBtn);
@@ -497,7 +497,7 @@ public:
         backBtn.setTooltip (U ("Stega bakåt genom de 16 senaste varianterna. Inget går förlorat."));
         backBtn.onClick = [this] { proc.back(); };
         addAndMakeVisible (backBtn);
-        allBtn.setColour (juce::TextButton::buttonColourId, sodium.withAlpha (0.3f));
+        allBtn.setColour (juce::TextButton::buttonColourId, sodium);
         allBtn.setTooltip (U ("Slumpa allt: tonart, groove, färg och alla spår, inom gränser som låter bra. ÅNGRA tar tillbaka."));
         allBtn.onClick = [this] { proc.randomiseAll(); };
         undoBtn.setTooltip (U ("Tillbaka till hur det var före senaste slumpen eller presetet."));
@@ -598,6 +598,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         tele::chassis(g,getWidth(),getHeight());
+        tele::enamel (g, { 4.0f, 3.0f, (float) getWidth() - 8.0f, 96.0f });   // krämvit rubrikpanel
         label (g, { 512, 52, 88, 14 }, U ("BÅGENS LÄNGD"));
         label (g, { 606, 52, 88, 14 }, "ETTAN");
         label (g, { 700, 52, 86, 14 }, U ("ÅLDER"));
@@ -607,7 +608,7 @@ public:
         auto e = energyArea.reduced (3);
         g.setColour (cold.withAlpha (0.8f));
         g.fillRoundedRectangle (e.withWidth ((int) (e.getWidth() * view.energy)).toFloat(), 3.0f);
-        label (g, energyArea.reduced (6, 0), view.playing ? U ("TAKT ") + juce::String (view.bar + 1) : U ("STOPP"), ground, 10.0f, juce::Justification::centred);
+        label (g, energyArea.reduced (6, 0), view.playing ? U ("TAKT ") + juce::String (view.bar + 1) : U ("STOPP"), tema::paperHi, 11.0f, juce::Justification::centred);
     }
 
     bool overGroove (juce::Point<int> p) const { return dna.getBounds().expanded (4).contains (p) || egenBtn.getBounds().expanded (4).contains (p); }

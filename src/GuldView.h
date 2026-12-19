@@ -126,9 +126,10 @@ public:
 
     GuldTimeline (GuldRecorder& r, GuldPalette p) : rec (r), pal (p)
     {
-        auto styleBtn = [this] (juce::TextButton& b) { addAndMakeVisible (b); b.setColour (juce::TextButton::buttonColourId, pal.bg.brighter (0.08f)); };
+        auto styleBtn = [this] (juce::TextButton& b) { addAndMakeVisible (b); b.setColour (juce::TextButton::buttonColourId, pal.bg.brighter (0.08f)); b.setColour (juce::TextButton::textColourOffId, pal.text); b.setColour (juce::TextButton::textColourOnId, pal.text); };
         styleBtn (guldBtn); styleBtn (wavBtn); styleBtn (midiBtn); styleBtn (recallBtn);
         guldBtn.setColour (juce::TextButton::buttonColourId, pal.accent.withAlpha (0.25f));
+        guldBtn.setColour (juce::TextButton::textColourOffId, pal.text);
         guldBtn.onClick = [this] { if (onBookmark) onBookmark(); };
         recallBtn.onClick = [this] { recallNearest(); };
         wavBtn.makeFile = [this] { return exportWav(); };

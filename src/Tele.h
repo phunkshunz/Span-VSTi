@@ -1,74 +1,86 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// Maskinhallen instrument hardware. All dimensions in logical panel units.
+// MASKINHALLEN-temat (från 2026-12-19): krämvita paneler, kolgrå vred och
+// tryck, och en egen signalfärg per maskin. En fil för alla maskiner: byt en färg här, så byts den
+// överallt. Samma funktionsnamn som den gamla metallpanelen, så att äldre
+// maskiner kan ta filen rakt av.
+namespace tema {
+using juce::Colour;
+const Colour chassis {0xff2b2c2e}; // mörk ram runt panelerna
+const Colour paper   {0xffece6d9}; // panelyta
+const Colour paperHi {0xfff5f1e8};
+const Colour paperLo {0xffd9d1c1}; // kant / skugga
+const Colour ink     {0xff26262a}; // text och vred
+const Colour inkSoft {0xff47433c}; // undertext
+const Colour knob    {0xff2a2b2e};
+// Maskinens egen signalfärg. Grunden är densamma i alla maskiner; bara de här
+// två raderna skiljer sig, så att maskinerna inte blir sterila.
+const Colour accent  {0xffa8742a}; // SPÅN: träfärgad ockra som nyhyvlade spån
+const Colour accentDk{0xff7f5720};
+const Colour screen  {0xff1e1f21}; // skärmar, presetlista
+const Colour screenInk{0xffede5d3};
+} // namespace tema
+
 namespace tele {
 using namespace juce;
 using Rect = Rectangle<float>;
+
+// Platt yta med mjuk ton och tunn kant. Används för knappar och skärmar.
 inline void metal(Graphics& g, Rect b, Colour c, float corner=3) {
-  ColourGradient cg(c.brighter(.11f),b.getX(),b.getY(),c.darker(.24f),b.getRight(),b.getBottom(),false);
-  cg.addColour(.46,c);
-  g.setGradientFill(cg);
+  g.setGradientFill(ColourGradient(c.brighter(.06f),b.getX(),b.getY(),
+                                   c.darker(.06f),b.getX(),b.getBottom(),false));
   g.fillRoundedRectangle(b,corner);
-  g.setColour(Colours::black.withAlpha(.82f));
+  g.setColour(c.getPerceivedBrightness()>.5f ? tema::paperLo.darker(.25f)
+                                             : Colours::black.withAlpha(.55f));
   g.drawRoundedRectangle(b.reduced(.5f),corner,1);
-  g.setColour(Colour(0x66ede0bb));
-  g.drawHorizontalLine(int(b.getY()+1),b.getX()+corner,b.getRight()-corner);
 }
-inline void screw(Graphics& g,float x,float y,float a){
-  g.setColour(Colour(0x90000000));g.fillEllipse(x-4,y-3,8,8);
-  g.setGradientFill(ColourGradient(Colour(0xfffce7b4),x-2,y-3,Colour(0xff55412b),x+2,y+3,false));
-  g.fillEllipse(x-4,y-4,8,8);
-  g.setColour(Colour(0xff362719));
-  g.drawLine(x-3*std::cos(a),y-3*std::sin(a),x+3*std::cos(a),y+3*std::sin(a),1.2f);
-}
+// Inga skruvar i det nya temat. Finns kvar så att gammal kod kompilerar.
+inline void screw(Graphics&,float,float,float){}
+
+// Krämvit panel med liten skugga.
 inline void enamel(Graphics& g,Rect b){
-  metal(g,b,Colour(0xff45463e),5);
-  screw(g,b.getX()+9,b.getY()+9,.8f);
-  screw(g,b.getRight()-9,b.getY()+9,-.6f);
+  g.setColour(Colours::black.withAlpha(.35f));
+  g.fillRoundedRectangle(b.translated(0,2),6);
+  g.setGradientFill(ColourGradient(tema::paperHi,b.getX(),b.getY(),
+                                   tema::paper,b.getX(),b.getY()+60,false));
+  g.fillRoundedRectangle(b,6);
+  g.setColour(tema::paperLo);
+  g.drawRoundedRectangle(b.reduced(.5f),6,1);
 }
+// Maskinens namn: stor, fet, kolgrå text på krämvit skylt.
 inline void plaque(Graphics& g,Rect b,String title){
-  metal(g,b,Colour(0xffcca96d),4);
-  g.setColour(Colour(0xff28251e));
-  g.setFont(FontOptions(b.getHeight()*.79f,Font::bold).withHorizontalScale(.84f));
-  g.drawFittedText(title,b.reduced(14,1).toNearestInt(),Justification::centred,1);
-  screw(g,b.getX()+8,b.getCentreY(),-.6f);screw(g,b.getRight()-8,b.getCentreY(),.7f);
+  g.setColour(tema::ink);
+  g.setFont(FontOptions(b.getHeight()*.92f,Font::bold).withHorizontalScale(.9f));
+  g.drawFittedText(title,b.toNearestInt(),Justification::centredLeft,1);
 }
+// Mörk ram och en krämvit rubrikremsa överst.
 inline void chassis(Graphics& g,int w,int h){
-  g.fillAll(Colour(0xff201f1b));
-  for(int x:{0,w-9}){
-    metal(g,{float(x),0,9,float(h)},Colour(0xff714731));
-    for(int j:{2,4,7}){
-      g.setColour(Colour(0x40ffca89));g.drawVerticalLine(x+j,2,h-2);
-    }
-  }
+  g.fillAll(tema::chassis);
+  enamel(g,{6.f,4.f,float(w-12),44.f});
+  ignoreUnused(h);
 }
-inline void dial(Graphics& g,float x,float y,float radius,float angle,float start,float end,Colour brass){
+// Svart vred, vit visare, streckad skala och orange värdebåge.
+inline void dial(Graphics& g,float x,float y,float radius,float angle,float start,float end,Colour accent){
   auto dot=[&](float a,float r){return Point<float>(x+r*std::sin(a),y-r*std::cos(a));};
-  g.setColour(brass);
+  g.setColour(tema::ink.withAlpha(.55f));
   for(int k=0;k<=20;k++){
     float a=start+(end-start)*k/20;
-    g.drawLine(Line<float>(dot(a,radius*.84f),dot(a,radius*(k%5?.91f:1.f))),k%5?.85f:1.55f);
+    g.drawLine(Line<float>(dot(a,radius*.88f),dot(a,radius*(k%5?.95f:1.f))),k%5?.8f:1.3f);
   }
-  float r=radius*.79f;
-  auto disc=[&](float size,Colour hi,Colour lo){
-    g.setGradientFill(ColourGradient(hi,x-size*.47f,y-size*.72f,lo,x+size*.5f,y+size*.72f,false));
-    g.fillEllipse(x-size,y-size,size*2,size*2);
-  };
-  g.setColour(Colour(0x80000000));g.fillEllipse(x-r+1,y-r+3,2*r,2*r);
-  disc(r,Colour(0xffc7af84),Colour(0xff16130f));
-  disc(.93f*r,Colour(0xff615b51),Colour(0xff100f0e));
-  Path skirt;
-  for(int j=0;j<80;j++){
-    float a=j*MathConstants<float>::twoPi/80;
-    auto p=dot(a,r*(.82f+.045f*std::cos(10*a)));
-    if(j==0)skirt.startNewSubPath(p);else skirt.lineTo(p);
-  }
-  skirt.closeSubPath();
-  g.setColour(Colour(0xff201d18));g.fillPath(skirt);
-  g.setColour(Colour(0xff796d5d));g.strokePath(skirt,PathStrokeType(.9f));
-  disc(.69f*r,Colour(0xff554f46),Colour(0xff161411));
-  g.setColour(Colour(0xfff6e8c6));
-  g.drawLine(Line<float>(dot(angle,.23f*r),dot(angle,.95f*r)),std::clamp(r*.11f,1.3f,3.5f));
+  Path arc;
+  arc.addCentredArc(x,y,radius*.83f,radius*.83f,0,start,angle,true);
+  g.setColour(accent);
+  g.strokePath(arc,PathStrokeType(std::clamp(radius*.07f,1.4f,2.6f),PathStrokeType::curved,PathStrokeType::rounded));
+  float r=radius*.78f;
+  g.setColour(Colours::black.withAlpha(.25f));g.fillEllipse(x-r,y-r+2,2*r,2*r);
+  g.setGradientFill(ColourGradient(tema::knob.brighter(.35f),x-r*.5f,y-r*.7f,
+                                   tema::knob.darker(.4f),x+r*.5f,y+r*.8f,false));
+  g.fillEllipse(x-r,y-r,2*r,2*r);
+  g.setColour(Colours::black.withAlpha(.6f));g.drawEllipse(x-r,y-r,2*r,2*r,1);
+  g.setColour(Colours::white.withAlpha(.10f));
+  g.drawEllipse(x-r*.82f,y-r*.82f,r*1.64f,r*1.64f,1);
+  g.setColour(tema::paperHi);
+  g.drawLine(Line<float>(dot(angle,.18f*r),dot(angle,.92f*r)),std::clamp(r*.13f,1.4f,3.2f));
 }
 }
