@@ -172,7 +172,7 @@ def platform(build,osname,out):
             print(f"{osname}/{fmt}: native binary verified and package tested")
 DESCRIPTION="""SPÅN — a continually evolving techno groove and sample instrument.
 Eight role-based lanes for kick, bass, click, tick, voice, tone, air and ghost. Import your own samples or use the factory material. Groove DNA, polymeter, controlled drift, targeted variation, freeze and role-based sample bins create a moving musical structure. The Bågen arc makes arrangements breathe, while Radio changes source material and GULD retains live output for selection, bookmarks and WAV/MIDI export. Sidechain response and Ventil ghost sources provide further variation.
-160 original presets, including Classic Circuits, with factory categories, arrows, save/load, A/B and undo. Portable preset files reference local audio; they do not bundle third-party samples or licence keys.
+160 original presets, including Classic Circuits, with factory categories, arrows, save/load, A/B and undo. Named .spanbank archives contain multiple presets, with sample reference filenames only. Relink missing references to your own audio folder; no audio or licence keys are bundled.
 Cream/charcoal/ochre native editor, scalable and Swedish/English. Mac universal VST3/AU/CLAP, Windows and Linux x64 VST3/CLAP. Mac ad-hoc signature, not notarized. Physical host and sonic validation remain; see AU_VALIDATION.txt for hosted AU registration limits. Existing SPÅN licences remain required.
 """
 def aggregate(inputs,out):

@@ -225,6 +225,7 @@ struct View
     int64_t bar = 0;
     int history = 0;
     int bankCount[kAllBoxes] {};
+    float bankWave[kAllBoxes][32]{};
     bool playing = false;
 };
 
@@ -246,7 +247,9 @@ public:
 
     void prepare (double sampleRate, int guldMinutes)
     {
-        sr = (float) sampleRate;
+        sr=(float)sampleRate;
+        kick=Kick{};bass=Bass{};wasPlaying=false;wrapPending=false;
+        for(int l=0;l<kLanes;++l)for(int i=0;i<kVoices;++i){voices[l][i]=Voice{};voiceBanks[l][i].store(nullptr);}
         kick.prepare (sr); bass.prepare (sr);
         for (int i = 0; i < kLanes; ++i)
         {
@@ -276,6 +279,8 @@ public:
             roll.init (g, masterSeed);
             initialised = true;
         }
+        {const juce::SpinLock::ScopedLockType guard(saveLock);saved.masterSeed=masterSeed;
+            for(int i=0;i<kLanes;++i){saved.lane[i].base=roll.lanes[i].base;saved.lane[i].seed=roll.lanes[i].seed;saved.lane[i].baseBar=roll.lanes[i].baseBar;}}
     }
 
     static constexpr int latency() { return Limiter::latency(); }
@@ -324,7 +329,12 @@ public:
     Dna getCustomDna() const { const juce::SpinLock::ScopedLockType guard(dnaLock); return customDna[customActive.load()]; }
 
     // sparat läge
-    void setLoadState (const SavedRoll& s) { const juce::SpinLock::ScopedLockType guard(loadLock); loadSlot=s; loadPending.store(true); }
+    void setLoadState(const SavedRoll& state) {
+        const juce::SpinLock::ScopedLockType guard(pushLock);
+        int s1,n1,s2,n2;fifo.prepareToWrite(1,s1,n1,s2,n2);
+        if(n1+n2<1)return;const int slot=n1?s1:s2;
+        loadSlots[(size_t)slot]=state;commands[(size_t)slot]={Cmd::Load};fifo.finishedWrite(1);
+    }
     SavedRoll saveState() const
     {
         const juce::SpinLock::ScopedLockType sl (saveLock);
@@ -480,7 +490,7 @@ private:
     {
         int s1, n1, s2, n2;
         fifo.prepareToRead (fifo.getNumReady(), s1, n1, s2, n2);
-        auto run = [&] (const Command& c)
+        auto run = [&] (const Command& c,int slot)
         {
             const int64_t bar = std::max<int64_t> (0, currentBar.load());
             bool anyFrozen = false;
@@ -530,6 +540,7 @@ private:
                     break;
                 }
                 case Cmd::Load:
+                    const auto& loadSlot=loadSlots[(size_t)slot];
                     masterSeed = loadSlot.masterSeed;
                     for (int i = 0; i < kLanes; ++i)
                     {
@@ -542,10 +553,9 @@ private:
                     break;
             }
         };
-        for (int i = 0; i < n1; ++i) run (commands[(size_t) (s1 + i)]);
-        for (int i = 0; i < n2; ++i) run (commands[(size_t) (s2 + i)]);
+        for (int i = 0; i < n1; ++i) run(commands[(size_t)(s1+i)],s1+i);
+        for (int i = 0; i < n2; ++i) run(commands[(size_t)(s2+i)],s2+i);
         fifo.finishedRead(n1+n2);
-        if(loadPending.load()&&loadLock.tryEnter()){run({Cmd::Load});loadPending.store(false);loadLock.exit();}
     }
 
     // schemalägg alla slag för 16-delen k
@@ -705,7 +715,7 @@ private:
         do { bk=bank.load(); readingBank.store(bk); } while(bank.load()!=bk);
         const double samplesPer16 = sr * 60.0 / bpm / 4.0;
         const Dna dna = currentDna (p);
-        guld.bpm.store (bpm);
+        guld.bpm.store (bpm);guld.logTempo(bpm);
 
         if (playing)
         {
@@ -893,7 +903,7 @@ private:
         view.bar = currentBar.load();
         view.history = histCount;
         view.playing = playing;
-        for (int b = 0; b < kAllBoxes; ++b) view.bankCount[b] = bk ? bk->count (b) : 0;
+        for(int b=0;b<kAllBoxes;++b){view.bankCount[b]=bk?bk->count(b):0;for(int k=0;k<32;++k)view.bankWave[b][k]=bk?bk->preview[b][k]:0.f;}
         viewLock.exit();}
         readingBank.store(nullptr);
 
@@ -956,7 +966,7 @@ private:
     juce::AbstractFifo fifo { 256 };
     std::array<Command, 256> commands;
     juce::SpinLock pushLock;
-    SavedRoll loadSlot; juce::SpinLock loadLock;std::atomic<bool>loadPending{false};
+    std::array<SavedRoll,256> loadSlots;
 
     Dna customDna[2],audioDna;mutable juce::SpinLock dnaLock;
     std::atomic<int> customActive { 0 };

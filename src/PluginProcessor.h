@@ -63,6 +63,8 @@ public:
     void addToLibrary (const juce::StringArray& paths);
     void clearLibrary();
     void reloadFactory();
+    int missingReferences() const;
+    int relinkMissing(const juce::File& directory);
     void loadGroove (const juce::File& f);      // EGEN groove ur ett trumloop
     void fetchVentilFallback();                 // HÄMTA VENTIL
     int librarySize() const { const juce::ScopedLock sl (libLock); return library.size(); }
@@ -82,10 +84,11 @@ private:
     std::vector<juce::MemoryBlock> undoStack;
     void restoreState(const void*,int,bool);
     void timerCallback() override;
-    void installBank (std::shared_ptr<sp::Bank> b);
+    void installBank (std::shared_ptr<sp::Bank> b, uint64_t generation=0);
+    std::atomic<uint64_t> bankEpoch{1};
     std::shared_ptr<sp::Bank> currentBank() const { const juce::ScopedLock sl (bankLock); return bank; }
-    void chopIntoBank (const juce::File& f, int maxSpans, float replaceFraction);
-    void refreshSpoke();
+    void chopIntoBank (const juce::File& f, int maxSpans, float replaceFraction,uint64_t generation);
+    void refreshSpoke(uint64_t generation);
     int slingaChannel() const { return juce::jlimit (0, 3, (int) std::lround (sp::pv (apvts, "slingakanal")) - 1); }
 
     sp::ParamCache cache;
@@ -101,6 +104,7 @@ private:
     std::shared_ptr<sp::Bank> bank;
     std::vector<std::pair<std::shared_ptr<sp::Bank>, juce::uint32>> retired;
     juce::StringArray library;
+    std::atomic<int> missingCount{0};
     juce::String lastName;
     juce::ThreadPool pool { 1 };
     std::shared_ptr<int> alive = std::make_shared<int> (0);

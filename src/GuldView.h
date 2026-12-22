@@ -43,15 +43,22 @@ inline bool writeWav (const juce::File& f, const std::vector<float>& l, const st
 }
 
 inline bool writeMidi (const juce::File& f, const std::vector<GuldEvent>& ev, uint64_t from, double sr, double bpm,
-                       const std::function<juce::String (int)>& laneName, int numLanes)
+                       const std::function<juce::String (int)>& laneName, int numLanes, const std::vector<GuldTempo>& capturedTempo={})
 {
     juce::MidiFile mf;
     const int ppq = 960;
     mf.setTicksPerQuarterNote (ppq);
-    const double ticksPerSample = ppq * bpm / 60.0 / sr;
+    auto tempos=capturedTempo;if(tempos.empty())tempos.push_back({from,bpm});
+    std::vector<double> ticks(tempos.size(),0);
+    for(size_t i=1;i<tempos.size();++i)ticks[i]=ticks[i-1]+(tempos[i].pos-tempos[i-1].pos)*ppq*tempos[i-1].bpm/60.0/sr;
+    auto tickAt=[&](uint64_t pos){
+        auto it=std::upper_bound(tempos.begin(),tempos.end(),pos,[](uint64_t p,const GuldTempo& t){return p<t.pos;});
+        const size_t i=it==tempos.begin()?0:size_t(it-tempos.begin()-1);
+        return ticks[i]+double(pos>=tempos[i].pos?pos-tempos[i].pos:0)*ppq*tempos[i].bpm/60.0/sr;
+    };
     const double ticksPer16 = ppq / 4.0;
     juce::MidiMessageSequence tempo;
-    tempo.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / bpm)), 0);
+    for(size_t i=0;i<tempos.size();++i)tempo.addEvent(juce::MidiMessage::tempoMetaEvent((int)(60000000.0/tempos[i].bpm)),ticks[i]);
     tempo.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0);
     mf.addTrack (tempo);
     bool any = false;
@@ -62,7 +69,7 @@ inline bool writeMidi (const juce::File& f, const std::vector<GuldEvent>& ev, ui
         for (const auto& e : ev)
         {
             if (e.lane != lane) continue;
-            const double t = (double) (e.pos - from) * ticksPerSample;
+            const double t=tickAt(e.pos);
             const int ch = 1 + (lane % 16);
             seq.addEvent (juce::MidiMessage::noteOn (ch, e.note, (juce::uint8) e.vel), t);
             seq.addEvent (juce::MidiMessage::noteOff (ch, e.note), t + std::max (30.0, ticksPer16 * e.len16 * 0.9));
@@ -126,10 +133,9 @@ public:
 
     GuldTimeline (GuldRecorder& r, GuldPalette p) : rec (r), pal (p)
     {
-        auto styleBtn = [this] (juce::TextButton& b) { addAndMakeVisible (b); b.setColour (juce::TextButton::buttonColourId, pal.bg.brighter (0.08f)); b.setColour (juce::TextButton::textColourOffId, pal.text); b.setColour (juce::TextButton::textColourOnId, pal.text); };
+        auto styleBtn = [this] (juce::TextButton& b) { addAndMakeVisible (b); b.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff393330));b.setColour(juce::TextButton::textColourOffId,juce::Colour(0xfff5f1e8));b.setColour(juce::TextButton::textColourOnId,juce::Colour(0xfff5f1e8)); };
         styleBtn (guldBtn); styleBtn (wavBtn); styleBtn (midiBtn); styleBtn (recallBtn);
-        guldBtn.setColour (juce::TextButton::buttonColourId, pal.accent.withAlpha (0.25f));
-        guldBtn.setColour (juce::TextButton::textColourOffId, pal.text);
+        guldBtn.setColour(juce::TextButton::buttonColourId,pal.accent.darker(.25f));
         guldBtn.onClick = [this] { if (onBookmark) onBookmark(); };
         recallBtn.onClick = [this] { recallNearest(); };
         wavBtn.makeFile = [this] { return exportWav(); };
@@ -165,16 +171,17 @@ public:
         auto title = getLocalBounds().reduced (12, 8).removeFromTop (22);
         g.setColour (pal.accent);
         g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-        g.drawText (sprak::tr ("GULD"), title.removeFromLeft (48), juce::Justification::centredLeft);
+        g.drawText("GULD",title.removeFromLeft(48),juce::Justification::centredLeft);
         g.setColour (pal.muted);
         g.setFont (juce::FontOptions (10.5f));
-        const auto cap = rec.capacity();
+        const auto capacity=rec.capacity();
+        const auto cap=std::min(capacity,rec.totalWritten());
         const double sr = rec.sampleRate();
         const juce::String info = juce::Time::getMillisecondCounter() - statusTime < 4000 && status.isNotEmpty() ? status
-            : sprak::trU ("alltid på · senaste ") + juce::String ((int) std::round (cap / sr / 60.0)) + " min · markera och dra ut";
+            : juce::String(sprak::engelska()?"always on · last ":"alltid på · senaste ")+juce::String((int)std::round(capacity/sr/60.0))+(sprak::engelska()?" min · select and drag out":" min · markera och dra ut");
         g.drawText (sprak::tr (info), title, juce::Justification::centredLeft);
 
-        g.setColour (pal.bg.darker (0.3f));
+        g.setColour(juce::Colour(0xff26282a));
         g.fillRoundedRectangle (waveArea.toFloat(), 4.0f);
         if (cap == 0) return;
         const uint64_t w = rec.totalWritten();
@@ -193,14 +200,8 @@ public:
         }
         // vågform
         g.setColour (pal.wave);
-        for (int x = 0; x < W; ++x)
-        {
-            const uint64_t a = start + (uint64_t) ((double) x / W * cap);
-            const uint64_t b = start + (uint64_t) ((double) (x + 1) / W * cap);
-            float pk = 0.0f;
-            for (uint64_t p = a; p < b; p += GuldRecorder::kPeakBlock) pk = std::max (pk, rec.peakAt (p));
-            if (pk > 0.0f) g.drawVerticalLine (waveArea.getX() + x, mid - pk * half, mid + pk * half);
-        }
+        const auto peaks=rec.peakEnvelope(start,cap,W);
+        for(int x=0;x<W;++x){const float pk=peaks[(size_t)x];if(pk>0)g.drawVerticalLine(waveArea.getX()+x,mid-pk*half,mid+pk*half);}
         // bokmärken
         for (int i = 0; i < numBookmarks && bookmarkAt; ++i)
         {
@@ -213,15 +214,15 @@ public:
             g.drawVerticalLine ((int) x, (float) waveArea.getY(), (float) waveArea.getBottom());
         }
         // skrivhuvud
-        g.setColour (pal.text.withAlpha (0.6f));
+        g.setColour(juce::Colour(0xfff5f1e8).withAlpha(.6f));
         g.drawVerticalLine (waveArea.getRight() - 1, (float) waveArea.getY(), (float) waveArea.getBottom());
-        g.setColour (pal.muted);
-        g.setFont (juce::FontOptions (9.5f));
+        g.setColour(juce::Colour(0xfff5f1e8));
+        g.setFont(juce::FontOptions(9.5f));
         if (selTo > selFrom)
         {
             const double secs = (double) (selTo - selFrom) / sr;
             const double bars = secs * rec.bpm.load() / 240.0;
-            g.drawText (juce::String (secs, 1) + " s  ·  " + juce::String (bars, 1) + " takter", waveArea.reduced (6, 3), juce::Justification::topLeft);
+            g.drawText (juce::String (secs, 1) + " s  ·  " + juce::String (bars, 1) +(sprak::engelska()?" bars":" takter"), waveArea.reduced (6, 3), juce::Justification::topLeft);
         }
     }
 
@@ -244,7 +245,7 @@ public:
 private:
     void timerCallback() override
     {
-        if (! userSelected) defaultSelection();
+        if(!userSelected)defaultSelection();else{selFrom=std::max(selFrom,rec.oldestAvailable());selTo=std::max(selFrom,std::min(selTo,rec.totalWritten()));}
         repaint();
     }
 
@@ -265,7 +266,7 @@ private:
     }
     uint64_t posFor (int x) const
     {
-        const uint64_t cap = rec.capacity(), w = rec.totalWritten();
+        const uint64_t w=rec.totalWritten(),cap=std::min(rec.capacity(),w);
         const uint64_t start = w > cap ? w - cap : 0;
         const double t = juce::jlimit (0.0, 1.0, (double) (x - waveArea.getX()) / std::max (1, waveArea.getWidth()));
         return std::min (w, start + (uint64_t) (t * cap));
@@ -282,7 +283,7 @@ private:
     {
         const auto ev = rec.eventsIn (selFrom, selTo);
         const auto f = guldFolder (product).getChildFile (product + " GULD " + guldStamp() + ".mid");
-        return writeMidi (f, ev, selFrom, rec.sampleRate(), rec.bpm.load(), laneName, numLanes) ? f : juce::File();
+        return writeMidi (f, ev, selFrom, rec.sampleRate(), rec.bpm.load(),laneName,numLanes,rec.tempoIn(selFrom,selTo)) ? f : juce::File();
     }
     void recallNearest()
     {

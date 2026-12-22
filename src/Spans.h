@@ -35,6 +35,18 @@ struct Bank
     std::array<std::vector<SpanPtr>, kAllBoxes> boxes;
     std::array<bool, kAllBoxes> factory {};   // lådan innehåller fabriksmaterial
     uint32_t generation = 0;
+    float preview[kAllBoxes][32]{};
+    void updatePreviews(){
+        for(int b=0;b<kAllBoxes;++b){
+            std::fill(std::begin(preview[b]),std::end(preview[b]),0.f);
+            const auto* sample=get(b,0);if(!sample||sample->length()<1)continue;
+            const int n=sample->length();for(int k=0;k<32;++k){
+               const int a=n*k/32,z=std::max(a+1,n*(k+1)/32);float peak=0;
+               for(int i=a;i<std::min(z,n);++i)peak=std::max({peak,std::abs(sample->l[i]),std::abs(sample->r[i])});
+               preview[b][k]=peak;
+            }
+        }
+    }
     int count (int b) const { return (b >= 0 && b < kAllBoxes) ? (int) boxes[(size_t) b].size() : 0; }
     const Span* get (int b, uint32_t idx) const
     {

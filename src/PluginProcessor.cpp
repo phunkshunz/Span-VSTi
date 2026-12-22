@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "Licens.h"
 #include "PluginEditor.h"
+#include "PresetBank.h"
 
 using namespace sp;
 
@@ -118,31 +119,27 @@ void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     engine.heldNote.store (lowest);
     midi.clear();
 
-    // SIDOKEDJA: kopiera ut det som kommer in innan bufferten blir utgång
-    const float* inL = nullptr; const float* inR = nullptr;
-    if (getBusCount (true) > 0 && getBus (true, 0) != nullptr && getBus (true, 0)->isEnabled())
-    {
-        auto in = getBusBuffer (buffer, true, 0);
-        const int ch = std::min (in.getNumChannels(), 2);
-        if (ch > 0 && n <= sideBuf.getNumSamples())
-        {
-            for (int c = 0; c < 2; ++c) sideBuf.copyFrom (c, 0, in, std::min (c, ch - 1), 0, n);
-            inL = sideBuf.getReadPointer (0); inR = sideBuf.getReadPointer (1);
-        }
+    // Copy only the current bounded slice of the sidechain before writing
+    // output: correct for mono output + stereo sidechain and oversized blocks.
+    auto output=getBusBuffer(buffer,false,0);
+    if(output.getNumChannels()<1)return;
+    const bool sideEnabled=getBusCount(true)>0&&getBus(true,0)&&getBus(true,0)->isEnabled();
+    const float* sideL=nullptr;const float* sideR=nullptr;
+    if(sideEnabled){
+        auto in=getBusBuffer(buffer,true,0);
+        if(in.getNumChannels()>0){sideL=in.getReadPointer(0);sideR=in.getReadPointer(std::min(1,in.getNumChannels()-1));}
     }
-
-    cache.read (params);
-    buffer.clear();
-    float* L = buffer.getWritePointer (0);
-    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    cache.read(params);
+    float* L=output.getWritePointer(0);float* R=output.getNumChannels()>1?output.getWritePointer(1):nullptr;
     const double inc=bpm/60.0/getSampleRate();
     timeline.begin(playing,ppq,inc,loop,looping);
     int done=0;
-    while(done<n) {
-        auto seg=timeline.next(std::min(2048,n-done),inc);
+    while(done<n){
+        auto seg=timeline.next(std::min({2048,n-done,sideBuf.getNumSamples()}),inc);
         if(seg.wrapsBefore)engine.transportWrap();
+        if(sideL){sideBuf.copyFrom(0,0,sideL+done,seg.samples);sideBuf.copyFrom(1,0,sideR+done,seg.samples);}
         float tmp[2048]{};
-        engine.process(params,bpm,seg.ppq,playing,L+done,R?R+done:tmp,seg.samples,inL?inL+done:nullptr,inR?inR+done:nullptr,done);
+        engine.process(params,bpm,seg.ppq,playing,L+done,R?R+done:tmp,seg.samples,sideL?sideBuf.getReadPointer(0):nullptr,sideL?sideBuf.getReadPointer(1):nullptr,done);
         if(!R)for(int i=0;i<seg.samples;++i)L[done+i]=0.5f*(L[done+i]+tmp[i]);
         done+=seg.samples;
     }
@@ -152,9 +149,11 @@ void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 }
 
 // ------------------------------------------------------------ banker
-void SpanProcessor::installBank (std::shared_ptr<Bank> b)
+void SpanProcessor::installBank (std::shared_ptr<Bank> b,uint64_t generation)
 {
+    if(b)b->updatePreviews();
     const juce::ScopedLock sl (bankLock);
+    if(generation&&generation!=bankEpoch.load())return;
     if (bank != nullptr) retired.push_back ({ bank, juce::Time::getMillisecondCounter() });
     bank = std::move (b);
     engine.bank.store (bank.get());
@@ -180,10 +179,10 @@ void SpanProcessor::timerCallback()
         {
             lastRadioBar = bar;
             juce::File f;
-            { const juce::ScopedLock sl (libLock); f = juce::File (library[random.nextInt (library.size())]); }
+            { const juce::ScopedLock sl (libLock); juce::StringArray available;for(const auto& path:library)if(juce::File::isAbsolutePath(path)&&juce::File(path).existsAsFile())available.add(path);if(!available.isEmpty())f=juce::File(available[random.nextInt(available.size())]); }
             ++busyJobs;
             std::weak_ptr<int> weak = alive;
-            pool.addJob ([this, weak, f] { if (weak.expired()) return; chopIntoBank (f, 120, 0.25f); --busyJobs; });
+            pool.addJob ([this, weak, f,epoch=bankEpoch.load()] { if (weak.expired()) return; chopIntoBank (f, 120, 0.25f,epoch); --busyJobs; });
         }
     }
 
@@ -192,12 +191,14 @@ void SpanProcessor::timerCallback()
     {
         lastSpoke = now;
         std::weak_ptr<int> weak = alive;
-        pool.addJob ([this, weak] { if (weak.expired()) return; refreshSpoke(); });
+        pool.addJob ([this, weak,epoch=bankEpoch.load()] { if (weak.expired()) return; refreshSpoke(epoch); });
     }
 }
 
-void SpanProcessor::chopIntoBank (const juce::File& f, int maxSpans, float replaceFraction)
+void SpanProcessor::chopIntoBank (const juce::File& f, int maxSpans, float replaceFraction,uint64_t generation)
 {
+    if(generation!=bankEpoch.load())return;
+    if(!f.existsAsFile())return;
     juce::AudioFormatManager fm; fm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f));
     if (rd == nullptr) return;
@@ -230,17 +231,19 @@ void SpanProcessor::chopIntoBank (const juce::File& f, int maxSpans, float repla
         }
         sortBox (v);
     }
-    installBank (nb);
+    installBank(nb,generation);
+    if(generation!=bankEpoch.load())return;
     const juce::ScopedLock sl (libLock);
     lastName = f.getFileNameWithoutExtension();
 }
 
-void SpanProcessor::refreshSpoke()
+void SpanProcessor::refreshSpoke(uint64_t generation)
 {
+    if(generation!=bankEpoch.load())return;
     const int src = (int) pv (apvts, "spokekalla");   // 0 EGET, 1 VENTIL, 2 BÅDA, 3 SIDOKEDJA
     std::vector<float> l, r;
     double rate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
-    
+
     const bool useVentil = (src == 1 || (src == 2 && (++spokeToggle & 1))) && slingan.isOpen() && slingan.isAlive (slingaChannel());
     if (src == 3)
     {
@@ -279,7 +282,7 @@ void SpanProcessor::refreshSpoke()
         auto food = chop (l.data(), r.data(), (int) l.size(), rate, 64, seed ^ 0xa7a, -1, kalla, bpm);
         mixInto (*nb, food, 0.04f + 0.21f * ata, seed ^ 0x3e);
     }
-    installBank (nb);
+    installBank(nb,generation);
 }
 
 void SpanProcessor::addToLibrary (const juce::StringArray& paths)
@@ -313,22 +316,46 @@ void SpanProcessor::addToLibrary (const juce::StringArray& paths)
     for (auto& s : pick)
     {
         ++busyJobs;
-        pool.addJob ([this, weak, s] { if (weak.expired()) return; chopIntoBank (juce::File (s), 160, 0.0f); --busyJobs; });
+        pool.addJob ([this, weak, s,epoch=bankEpoch.load()] { if (weak.expired()) return; chopIntoBank (juce::File (s), 160, 0.0f,epoch); --busyJobs; });
     }
+}
+
+int SpanProcessor::missingReferences() const{return missingCount.load();}
+int SpanProcessor::relinkMissing(const juce::File& directory)
+{
+    if(isDemo||!directory.isDirectory())return 0;
+    juce::StringArray available;
+    for(const auto& e:juce::RangedDirectoryIterator(directory,true,"*",juce::File::findFiles)){
+        if(isAudioFile(e.getFile()))available.add(e.getFile().getFullPathName());
+        if(available.size()>=4000)break;
+    }
+    juce::StringArray chosen;
+    {
+        const juce::ScopedLock sl(libLock);
+        for(int i=0;i<library.size();++i){
+            auto path=library[i];if(juce::File::isAbsolutePath(path)&&juce::File(path).existsAsFile())continue;
+            auto base=sp::portable::fileNameOnly(path);juce::String match;int n=0;
+            for(const auto& candidate:available)if(sp::portable::fileNameOnly(candidate)==base){match=candidate;++n;}
+            if(n==1){library.set(i,match);chosen.addIfNotAlreadyThere(match);}
+        }
+    }
+    missingCount.store(std::max(0,missingCount.load()-chosen.size()));if(!chosen.isEmpty())addToLibrary(chosen);
+    return chosen.size();
 }
 
 void SpanProcessor::clearLibrary()
 {
     if (isDemo) return;
-    { const juce::ScopedLock sl (libLock); library.clear(); lastName.clear(); }
+    { const juce::ScopedLock sl (libLock); library.clear(); lastName.clear();missingCount.store(0); }
     reloadFactory();
 }
 
 void SpanProcessor::reloadFactory()
 {
+    const auto epoch=bankEpoch.fetch_add(1)+1;
     auto nb = factory::build (0xfab);
     if (auto cur = currentBank()) nb->boxes[kSpokeBox] = cur->boxes[kSpokeBox];
-    installBank (nb);
+    installBank(nb,epoch);
 }
 
 void SpanProcessor::loadGroove (const juce::File& f)
@@ -378,9 +405,10 @@ void SpanProcessor::fetchVentilFallback()
     if (! f.existsAsFile()) return;
     std::weak_ptr<int> weak = alive;
     ++busyJobs;
-    pool.addJob ([this, weak, f]
+    pool.addJob ([this, weak, f,epoch=bankEpoch.load()]
     {
         if (weak.expired()) return;
+        if(epoch!=bankEpoch.load()){--busyJobs;return;}
         juce::AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f));
         if (rd != nullptr)
@@ -395,7 +423,7 @@ void SpanProcessor::fetchVentilFallback()
             {
                 auto nb = std::make_shared<Bank> (*currentBank());
                 nb->boxes[kSpokeBox] = spans; sortBox (nb->boxes[kSpokeBox]);
-                installBank (nb);
+                installBank(nb,epoch);
             }
         }
         --busyJobs;
@@ -515,7 +543,7 @@ void SpanProcessor::randomiseAll()
     juce::Random r;
     auto rnd = [&] (float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); };
     // Preserve confirmed tonality during global randomisation.
-    
+
     setParam ("dna", (float) r.nextInt (kNumDna - 1));
     setParam ("svang", rnd (0.5f, 1.0f));
     setParam ("glid", rnd (0.15f, 0.5f));
@@ -534,10 +562,10 @@ void SpanProcessor::newSounds()
     if (librarySize() > 0)
     {
         juce::File f;
-        { const juce::ScopedLock sl (libLock); f = juce::File (library[random.nextInt (library.size())]); }
+        { const juce::ScopedLock sl (libLock); juce::StringArray available;for(const auto& path:library)if(juce::File::isAbsolutePath(path)&&juce::File(path).existsAsFile())available.add(path);if(!available.isEmpty())f=juce::File(available[random.nextInt(available.size())]); }
         ++busyJobs;
         std::weak_ptr<int> weak = alive;
-        pool.addJob ([this, weak, f] { if (weak.expired()) return; chopIntoBank (f, 160, 0.5f); --busyJobs; });
+        pool.addJob ([this, weak, f,epoch=bankEpoch.load()] { if (weak.expired()) return; chopIntoBank (f, 160, 0.5f,epoch); --busyJobs; });
         return;
     }
     auto nb = factory::build ((uint32_t) random.nextInt());
@@ -599,20 +627,21 @@ void SpanProcessor::restoreState(const void* data,int size,bool restoreLibrary)
             engine.setCustomDna (customDna);
         }
     }
-    if (restoreLibrary && lib.isNotEmpty())
+    if (restoreLibrary)
     {
         juce::StringArray paths; paths.addLines (lib);
         paths.removeEmptyStrings();
         juce::StringArray exist;
-        for (auto& p : paths) if (juce::File (p).existsAsFile()) exist.add (p);
-        { const juce::ScopedLock sl (libLock); library = paths; }
+        for(auto& path:paths)if(juce::File::isAbsolutePath(path)&&juce::File(path).existsAsFile())exist.add(path);
+        { const juce::ScopedLock sl (libLock); library = paths;missingCount.store(paths.size()-exist.size()); }
+        reloadFactory();
         // samma filer i samma ordning varje gång -> samma spån
         std::weak_ptr<int> weak = alive;
         for (int i = 0; i < std::min (12, exist.size()); ++i)
         {
             const auto s = exist[i];
             ++busyJobs;
-            pool.addJob ([this, weak, s] { if (weak.expired()) return; chopIntoBank (juce::File (s), 160, 0.0f); --busyJobs; });
+            pool.addJob ([this, weak, s,epoch=bankEpoch.load()] { if (weak.expired()) return; chopIntoBank (juce::File (s), 160, 0.0f,epoch); --busyJobs; });
         }
     }
 }

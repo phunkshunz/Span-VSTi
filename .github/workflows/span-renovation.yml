@@ -1,4 +1,4 @@
-name: SPAN 2.1.0 native regression and seven formats
+name: SPAN 2.1.0 final native bank relink, tempo capture and seven formats
 on:
   push:
     branches: [dot/span-2.1-renovation]
@@ -100,5 +100,5 @@ jobs:
             test "$(cat /tmp/sp-status)" = true
             echo "Existing same-commit draft retained."
           else
-            gh release create "$tag" release/*.zip --target "$GITHUB_SHA" --draft --prerelease --title "SPÅN 2.1.0 — evolving groove instrument A" --notes "Mac universal VST3/AU/CLAP, Windows and Linux x64 VST3/CLAP. Native processor loop, reverse, GULD precision QA and real editor screenshots. 160 original factory presets. Existing licensing unchanged. Physical DAW listening and sale approval remain. Collaborator test only."
+            gh release create "$tag" release/*.zip --target "$GITHUB_SHA" --draft --prerelease --title "SPÅN 2.1.0 — evolving groove instrument A" --notes "Mac universal VST3/AU/CLAP, Windows and Linux x64 VST3/CLAP. Native processor loop, reverse, GULD precision and tempo map, named bank exchange/relink QA and real editor screenshots. 160 original factory presets. Existing licensing unchanged. Physical DAW listening and sale approval remain. Collaborator test only."
           fi
