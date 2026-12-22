@@ -37,7 +37,8 @@ struct EngineParams
 
 inline int snapToScale (int semis, int scale)
 {
-    static const std::vector<std::vector<int>> scales = {
+    static constexpr int counts[] = {7,7,7,5,2};
+    static constexpr int scales[5][7] = {
         { 0, 2, 3, 5, 7, 8, 10 },   // MOLL
         { 0, 2, 3, 5, 7, 9, 10 },   // DORISK
         { 0, 1, 3, 5, 7, 8, 10 },   // FRYGISK
@@ -48,7 +49,7 @@ inline int snapToScale (int semis, int scale)
     const int oct = (int) std::floor (semis / 12.0);
     const int r = semis - oct * 12;
     int best = s[0], bd = 99;
-    for (int d : s) { const int dd = std::abs (d - r); if (dd < bd) { bd = dd; best = d; } }
+    for (int i=0; i<counts[std::clamp(scale,0,4)]; ++i) { const int d=s[i]; const int dd = std::abs (d - r); if (dd < bd) { bd = dd; best = d; } }
     if (12 - r < bd) best = 12;   // närmare nästa oktav
     return oct * 12 + best;
 }
@@ -167,12 +168,15 @@ struct Bass
 struct Voice
 {
     const Span* s = nullptr;
+    const Bank* owner = nullptr;
+    float previousL=0, previousR=0, stolenL=0, stolenR=0; int stealFade=0;
     double pos = 0, inc = 1;
     float gain = 0, pl = 0.7f, pr = 0.7f;
     int gate = 0, fade = 0, age = 0;
     bool rev = false, active = false, dying = false;
     void start (const Span* sp, double rate, float g, float pan, int gateSamples, bool reverse)
     {
+        if (active) { stolenL=previousL; stolenR=previousR; stealFade=96; }
         s = sp; inc = rate; gain = g; rev = reverse;
         pos = reverse ? (double) sp->length() - 1.0 : 0.0;
         gate = gateSamples; fade = 0; age = 0; active = true; dying = false;
@@ -186,17 +190,24 @@ struct Voice
         const float* sl = s->l.data(); const float* sr = s->r.data();
         for (int i = 0; i < n; ++i)
         {
-            const int i0 = (int) pos;
-            if (i0 < 0 || i0 >= len - 1) { active = false; return; }
-            const float f = (float) (pos - i0);
-            float a = sl[i0] + (sl[i0 + 1] - sl[i0]) * f;
-            float b = sr[i0] + (sr[i0 + 1] - sr[i0]) * f;
+            if (pos < 0 || pos > len-1 || len<2) { active=false; return; }
+            const int i0=(int)std::floor(pos);
+            const float f=(float)(pos-i0);
+            auto interp=[&](const float* x) {
+                const float y0=x[std::max(0,i0-1)],y1=x[i0],y2=x[std::min(len-1,i0+1)],y3=x[std::min(len-1,i0+2)];
+                return y1+0.5f*f*(y2-y0+f*(2*y0-5*y1+4*y2-y3+f*(3*(y1-y2)+y3-y0)));
+            };
+            float a=interp(sl), b=interp(sr);
             float g = gain;
             if (dying) { g *= (float) fade / 96.0f; if (--fade <= 0) { active = false; return; } }
             else if (gate > 0) { if (--gate == 0) { dying = true; fade = 96; } }
             if (age < 32) g *= (float) age / 32.0f;
             ++age;
-            L[i] += a * g * pl; R[i] += b * g * pr;
+            const float edge=(float)std::min(pos, len-1-pos)/std::max(1.0,inc*32.0);
+            g *= std::clamp(edge,0.0f,1.0f);
+            previousL=a*g*pl; previousR=b*g*pr;
+            const float fadeOld=stealFade>0 ? (float)stealFade--/96.0f : 0;
+            L[i]+=previousL+stolenL*fadeOld; R[i]+=previousR+stolenR*fadeOld;
             pos += rev ? -inc : inc;
         }
     }
@@ -271,6 +282,14 @@ public:
 
     // ---- delat med GUI/bakgrund
     std::atomic<const Bank*> bank { nullptr };
+    std::atomic<const Bank*> readingBank { nullptr };
+    std::atomic<const Bank*> voiceBanks[kLanes][kVoices] {};
+    bool usesBank(const Bank* b) const noexcept {
+        if(readingBank.load()==b) return true;
+        for(auto& lane:voiceBanks) for(auto& slot:lane) if(slot.load()==b)return true;
+        return false;
+    }
+    void transportWrap() noexcept { wrapPending=true; }
     GuldRecorder guld;
     std::atomic<int> heldNote { -1 };
     GuldRecorder sideRec;                       // SIDOKEDJA: senaste minuten av det som kommer in
@@ -297,14 +316,15 @@ public:
     // EGEN groove (skrivs från bakgrund/GUI)
     void setCustomDna (const Dna& d)
     {
+        const juce::SpinLock::ScopedLockType guard(dnaLock);
         const int next = 1 - customActive.load();
         customDna[next] = d;
         customActive.store (next);
     }
-    Dna getCustomDna() const { return customDna[customActive.load()]; }
+    Dna getCustomDna() const { const juce::SpinLock::ScopedLockType guard(dnaLock); return customDna[customActive.load()]; }
 
     // sparat läge
-    void setLoadState (const SavedRoll& s) { loadSlot = s; push ({ Cmd::Load }); }
+    void setLoadState (const SavedRoll& s) { const juce::SpinLock::ScopedLockType guard(loadLock); loadSlot=s; loadPending.store(true); }
     SavedRoll saveState() const
     {
         const juce::SpinLock::ScopedLockType sl (saveLock);
@@ -313,15 +333,9 @@ public:
 
     bool readView (const std::function<void (const View&)>& fn) const
     {
-        for (int tries = 0; tries < 4; ++tries)
-        {
-            const uint32_t v1 = viewSeq.load (std::memory_order_acquire);
-            if (v1 & 1u) continue;
-            View copy = view;
-            std::atomic_thread_fence (std::memory_order_acquire);
-            if (viewSeq.load (std::memory_order_relaxed) == v1) { fn (copy); return true; }
-        }
-        return false;
+        View copy;
+        {const juce::SpinLock::ScopedLockType guard(viewLock);copy=view;}
+        fn(copy);return true;
     }
 
     // bokmärken
@@ -333,22 +347,23 @@ public:
 
     // ---- ljudtråden
     void process (const EngineParams& p, double bpm, double ppq, bool playing, float* outL, float* outR, int n,
-                  const float* inL = nullptr, const float* inR = nullptr)
+                  const float* inL = nullptr, const float* inR = nullptr, int blockOffset=0)
     {
         // MIDI-slag blir vanliga händelser, på exakt rätt sampel
         for (int i = 0; i < midiCount; ++i)
         {
             const auto& h = midiHits[(size_t) i];
+            if(h.offset<blockOffset || h.offset>=blockOffset+n)continue;
             if (pendingCount >= (int) pending.size()) break;
             auto& e = pending[(size_t) pendingCount++];
             e = Pending();
-            e.when = sampleClock + juce::jlimit (0, std::max (0, n - 1), h.offset);
-            e.lane = h.lane; e.vel = h.vel; e.liveNote = h.note;
+            e.when = sampleClock + juce::jlimit (0, std::max (0, n - 1), h.offset-blockOffset);
+            e.live=true; e.lane = h.lane; e.vel = h.vel; e.liveNote = h.note;
             e.step.span = lastSpan[h.lane] != 0xffff ? lastSpan[h.lane] : 0;
             e.k16 = (int) (sampleClock & 0x7fffffff);
             e.gateMul = (float) (sr * 60.0 / bpm / 4.0);
         }
-        midiCount = 0;
+        int remaining=0; for(int i=0;i<midiCount;++i)if(midiHits[i].offset>=blockOffset+n)midiHits[remaining++]=midiHits[i]; midiCount=remaining;
         int done = 0;
         while (done < n)
         {
@@ -375,7 +390,7 @@ private:
         int lane = 0;
         Step step;
         float vel = 1, semis = 0, gateMul = 1;
-        bool rev = false;
+        bool rev = false, live = false;
         int k16 = 0;
         int liveNote = -1;    // MIDI: spela exakt den här tonen (-1 = mönstrets ton)
     };
@@ -435,13 +450,16 @@ private:
 
     void handleJump (const EngineParams& p, double ppq, double bpm, const LaneGen* g)
     {
-        pendingCount = 0;
+        // A live hit was queued with this block's original sample offset; retain it.
+        int kept=0;
+        for(int i=0;i<pendingCount;++i) if(pending[i].live) pending[kept++]=pending[i];
+        pendingCount=kept;
         const double k16 = ppq * 4.0;
-        nextK = (int64_t) std::ceil (k16 + 0.5);
+        nextK = (int64_t) std::ceil (k16 - 1.0e-5);
         const int64_t bar = (int64_t) std::floor ((double) (nextK) / 16.0);
         roll.rebuild (std::max<int64_t> (0, bar), g, lerpf (0.35f, 1.4f, energyFor (p, bar, bpm)));
         onBar (p, std::max<int64_t> (0, bar), bpm, g);
-        for (int i = 0; i < kLanes; ++i) laneGain[i] = laneTarget[i];
+        if (!wasPlaying) for (int i = 0; i < kLanes; ++i) laneGain[i] = laneTarget[i];
     }
 
     void pushHistory()
@@ -526,7 +544,8 @@ private:
         };
         for (int i = 0; i < n1; ++i) run (commands[(size_t) (s1 + i)]);
         for (int i = 0; i < n2; ++i) run (commands[(size_t) (s2 + i)]);
-        fifo.finishedRead (n1 + n2);
+        fifo.finishedRead(n1+n2);
+        if(loadPending.load()&&loadLock.tryEnter()){run({Cmd::Load});loadPending.store(false);loadLock.exit();}
     }
 
     // schemalägg alla slag för 16-delen k
@@ -585,7 +604,7 @@ private:
             }
             if (pendingCount >= (int) pending.size()) break;
             auto& e = pending[(size_t) pendingCount++];
-            e.when = (int64_t) std::llround (sampleAt16 + off * samplesPer16);
+            e = Pending{}; e.when = (int64_t) std::llround (sampleAt16 + off * samplesPer16);
             e.lane = h.lane; e.step = h.step; e.vel = h.vel; e.rev = h.rev; e.k16 = (int) (k & 0x7fffffff);
             e.gateMul = (float) samplesPer16;
         }
@@ -602,15 +621,16 @@ private:
         }
     }
 
-    void fire (const EngineParams& p, const Pending& e, const Bank* bk)
+    void fire (const EngineParams& p, const Pending& e, const Bank* bk, int sampleOffset)
     {
         const auto& lp = p.lane[e.lane];
+        if(lp.tyst || lp.niva<=0.0001f) return;
         const int key = (p.followMidi && heldNote.load() >= 0) ? heldNote.load() % 12 : p.key;
         flash[e.lane] = 1.0f;
         if (e.lane == LKick)
         {
             kick.trigger (e.vel);
-            guld.logEvent (LKick, 36, e.vel);
+            guld.logEvent(LKick,36,e.vel,1,sampleOffset+latency());
             return;
         }
         if (e.lane == LBas)
@@ -619,7 +639,7 @@ private:
             const float midi = 33.0f + (float) key + (float) deg + lp.ton;   // A1-registret
             const int gate = (int) (e.gateMul * lerpf (0.25f, 3.5f, lp.langd));
             bass.noteOn (midi, e.vel, gate);
-            guld.logEvent (LBas, (int) std::lround (midi), e.vel, std::max (1, (int) std::lround (lerpf (0.25f, 3.5f, lp.langd))));
+            guld.logEvent (LBas, (int) std::lround (midi), e.vel, std::max (1, (int) std::lround (lerpf (0.25f, 3.5f, lp.langd))),sampleOffset+latency());
             return;
         }
         if (bk == nullptr) return;
@@ -673,14 +693,16 @@ private:
         if (v == nullptr) v = oldest;
         // äldre röster i samma spår tonas ner lite, så minimalt förblir minimalt
         v->start (s, rate, e.vel * 0.85f, pan, gate, e.rev);
-        guld.logEvent (e.lane, note, e.vel);
+        v->owner=bk; voiceBanks[e.lane][v-voices[e.lane]].store(bk);
+        guld.logEvent(e.lane,note,e.vel,1,sampleOffset+latency());
     }
 
     void processChunk (const EngineParams& p, double bpm, double ppq, bool playing, float* outL, float* outR, int n)
     {
         LaneGen g[kLanes]; makeGen (p, g);
         runCommands (p, g);
-        const Bank* bk = bank.load (std::memory_order_acquire);
+        const Bank* bk;
+        do { bk=bank.load(); readingBank.store(bk); } while(bank.load()!=bk);
         const double samplesPer16 = sr * 60.0 / bpm / 4.0;
         const Dna dna = currentDna (p);
         guld.bpm.store (bpm);
@@ -688,7 +710,15 @@ private:
         if (playing)
         {
             const bool jumped = ! wasPlaying || std::fabs (ppq - expectedPpq) > 0.05 || needRebuild;
-            if (jumped) { handleJump (p, ppq, bpm, g); needRebuild = false; }
+            if (jumped || wrapPending) {
+                if(wrapPending && !needRebuild) { // Keep voices/tails and evolving patterns; only restart pending schedule.
+                    int kept=0; for(int i=0;i<pendingCount;++i)if(pending[i].live)pending[kept++]=pending[i];
+                    pendingCount=kept;
+                    nextK=(int64_t)std::ceil(ppq*4.0-1.0e-5);
+                    roll.appliedBar=std::max<int64_t>(-1,(int64_t)std::floor(ppq/4.0)-1);
+                } else handleJump(p,ppq,bpm,g);
+                wrapPending=false; needRebuild=false;
+            }
             // schemalägg alla 16-delar vars schemaläggningspunkt (k - 0.5) ligger i chunken
             const double end16 = (ppq + (double) n * bpm / 60.0 / sr) * 4.0;
             while ((double) nextK - 0.5 < end16)
@@ -700,7 +730,7 @@ private:
         }
         else if (wasPlaying)
         {
-            pendingCount = 0;
+            int kept=0; for(int i=0;i<pendingCount;++i)if(pending[i].live)pending[kept++]=pending[i]; pendingCount=kept;
             bass.gate = 0;
         }
         wasPlaying = playing;
@@ -724,7 +754,7 @@ private:
                 {
                     if (pending[(size_t) i].when <= sampleClock + pos)
                     {
-                        fire (p, pending[(size_t) i], bk);
+                        fire(p,pending[(size_t)i],bk,pos);
                         pending[(size_t) i] = pending[(size_t) (pendingCount - 1)];
                         --pendingCount;
                     }
@@ -789,7 +819,8 @@ private:
                     l = f.hpL.hp (f.lpL.lp (l)); r = f.hpR.hp (f.lpR.lp (r));
                     l = f.ageL.tick (l); r = f.ageR.tick (r);
                 }
-                const float lg = level * laneGain[lane];
+                muteGain[lane] += (1.0f-std::exp(-1.0f/(0.005f*sr)))*((lp.tyst?0.0f:1.0f)-muteGain[lane]);
+                const float lg = level * laneGain[lane]*muteGain[lane];
                 L[i] = l * lg; R[i] = r * lg;
                 lvl[lane] = std::max (lvl[lane], meter[lane].tick (std::max (std::fabs (L[i]), std::fabs (R[i]))));
             }
@@ -835,14 +866,15 @@ private:
             l *= p.out; r *= p.out;
             limiter.tick (l, r);
             outL[i] = l; outR[i] = r;
-            if (playing || std::fabs (l) + std::fabs (r) > 1.0e-5f) guld.write (l, r);
+            guld.write (l,r);
         }
 
+        for(int lane=0;lane<kLanes;++lane) for(int i=0;i<kVoices;++i) if(!voices[lane][i].active)voiceBanks[lane][i].store(nullptr);
         sampleClock += n;
         sideLevel.store (scPeak); scPeak *= 0.9f;
 
         // vy för GUI (seqlock)
-        viewSeq.fetch_add (1, std::memory_order_release);
+        if(viewLock.tryEnter()){
         for (int lane = 0; lane < kLanes; ++lane)
         {
             view.cur[lane] = roll.lanes[lane].cur;
@@ -862,7 +894,8 @@ private:
         view.history = histCount;
         view.playing = playing;
         for (int b = 0; b < kAllBoxes; ++b) view.bankCount[b] = bk ? bk->count (b) : 0;
-        viewSeq.fetch_add (1, std::memory_order_release);
+        viewLock.exit();}
+        readingBank.store(nullptr);
 
         // sparläge (låses kort, läses sällan från GUI)
         if (saveLock.tryEnter())
@@ -873,10 +906,10 @@ private:
         }
     }
 
-    Dna currentDna (const EngineParams& p) const
+    Dna currentDna (const EngineParams& p)
     {
         Dna d;
-        if (p.dna == kNumDna - 1) return customDna[customActive.load()];
+        if(p.dna==kNumDna-1){if(dnaLock.tryEnter()){audioDna=customDna[customActive.load()];dnaLock.exit();}return audioDna;}
         d.load (dnaTable (p.dna));
         return d;
     }
@@ -903,7 +936,8 @@ private:
 
     Roll roll;
     uint32_t masterSeed = 0x5ba11;
-    bool initialised = false, wasPlaying = false, needRebuild = true;
+    bool initialised = false, wasPlaying = false, needRebuild = true, wrapPending=false;
+    float muteGain[kLanes]{1,1,1,1,1,1,1,1};
     double expectedPpq = 0;
     int64_t nextK = 0, sampleClock = 0;
     std::array<Pending, 512> pending;
@@ -922,13 +956,13 @@ private:
     juce::AbstractFifo fifo { 256 };
     std::array<Command, 256> commands;
     juce::SpinLock pushLock;
-    SavedRoll loadSlot;
+    SavedRoll loadSlot; juce::SpinLock loadLock;std::atomic<bool>loadPending{false};
 
-    Dna customDna[2];
+    Dna customDna[2],audioDna;mutable juce::SpinLock dnaLock;
     std::atomic<int> customActive { 0 };
 
     View view;
-    mutable std::atomic<uint32_t> viewSeq { 0 };
+    mutable juce::SpinLock viewLock;
     mutable juce::SpinLock saveLock;
     SavedRoll saved;
 };

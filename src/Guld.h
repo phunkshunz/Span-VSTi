@@ -5,6 +5,8 @@
 // Läses från GUI-tråden: vågform, bokmärken och utdrag till wav/MIDI.
 
 #include <atomic>
+#include <memory>
+#include <cstring>
 #include <vector>
 #include <cstdint>
 #include <cmath>
@@ -29,13 +31,13 @@ public:
     {
         sr = sampleRate;
         const uint64_t want = (uint64_t) (sampleRate * 60.0 * std::max (1, minutes));
-        if (want != length || data.empty())
+        if (want != length || !data)
         {
             length = (want / kPeakBlock) * kPeakBlock;
-            try { data.assign ((size_t) length * 2, 0); }
-            catch (...) { length = (uint64_t) (sampleRate * 60.0 * 2) / kPeakBlock * kPeakBlock; data.assign ((size_t) length * 2, 0); }
-            peaks.assign ((size_t) (length / kPeakBlock), 0);
-            events.assign (kMaxEvents, GuldEvent {});
+            try { data.reset(new std::atomic<uint64_t>[length]{}); }
+            catch (...) { length = (uint64_t) (sampleRate * 60.0 * 2) / kPeakBlock * kPeakBlock; data.reset(new std::atomic<uint64_t>[length]{}); }
+            peaks.reset(new std::atomic<uint8_t>[length/kPeakBlock]{});
+            events.reset(new AtomicEvent[kMaxEvents]{});
             written.store (0); eventCount.store (0);
             blockPeak = 0; blockFill = 0;
         }
@@ -45,24 +47,26 @@ public:
     {
         if (length == 0) return;
         const uint64_t w = written.load (std::memory_order_relaxed);
-        const size_t i = (size_t) (w % length) * 2;
-        data[i] = toI16 (l); data[i + 1] = toI16 (r);
+        const size_t i=(size_t)(w%length);
+        uint32_t a,b; std::memcpy(&a,&l,4);std::memcpy(&b,&r,4);
+        data[i].store((uint64_t(a)<<32)|b,std::memory_order_relaxed);
         blockPeak = std::max (blockPeak, std::max (std::fabs (l), std::fabs (r)));
         if (++blockFill == kPeakBlock)
         {
-            peaks[(size_t) ((w / kPeakBlock) % (length / kPeakBlock))] = (uint8_t) std::min (255.0f, blockPeak * 255.0f);
+            peaks[(size_t)((w/kPeakBlock)%(length/kPeakBlock))].store((uint8_t)std::min(255.0f,blockPeak*255.0f),std::memory_order_relaxed);
             blockPeak = 0; blockFill = 0;
         }
         written.store (w + 1, std::memory_order_release);
     }
 
-    void logEvent (int lane, int note, float vel, int len16 = 1)
+    void logEvent (int lane, int note, float vel, int len16 = 1,int sampleOffset=0)
     {
         const uint64_t c = eventCount.load (std::memory_order_relaxed);
         auto& e = events[(size_t) (c % kMaxEvents)];
-        e.pos = written.load (std::memory_order_relaxed);
-        e.lane = (uint8_t) lane; e.note = (uint8_t) std::clamp (note, 0, 127);
-        e.vel = (uint8_t) std::clamp ((int) (vel * 127.0f), 1, 127); e.len16 = (uint8_t) std::clamp (len16, 1, 64);
+        e.seq.store(c*2+1);
+        e.pos.store(written.load(std::memory_order_relaxed)+std::max(0,sampleOffset));
+        e.bits.store(uint32_t(lane)|(uint32_t(std::clamp(note,0,127))<<8)|(uint32_t(std::clamp((int)(vel*127),1,127))<<16)|(uint32_t(std::clamp(len16,1,64))<<24));
+        e.seq.store(c*2+2);
         eventCount.store (c + 1, std::memory_order_release);
     }
 
@@ -76,7 +80,7 @@ public:
     float peakAt (uint64_t pos) const
     {
         if (length == 0 || pos < oldestAvailable() || pos >= totalWritten()) return 0.0f;
-        return peaks[(size_t) ((pos / kPeakBlock) % (length / kPeakBlock))] / 255.0f;
+        return peaks[(size_t)((pos/kPeakBlock)%(length/kPeakBlock))].load(std::memory_order_relaxed) / 255.0f;
     }
 
     // kopiera absolut [from, to) till stereo-float. Returnerar antal kopierade.
@@ -89,10 +93,12 @@ public:
         left.resize (n); right.resize (n);
         for (size_t k = 0; k < n; ++k)
         {
-            const size_t i = (size_t) ((from + k) % length) * 2;
-            left[k] = data[i] / 32767.0f; right[k] = data[i + 1] / 32767.0f;
+            const uint64_t v=data[(from+k)%length].load(std::memory_order_relaxed);
+            const uint32_t a=uint32_t(v>>32), b=uint32_t(v);
+            std::memcpy(&left[k],&a,4); std::memcpy(&right[k],&b,4);
         }
-        return (int64_t) n;
+        if(from<oldestAvailable()){left.clear();right.clear();return 0;}
+        return (int64_t)n;
     }
 
     // händelser i [from, to)
@@ -104,7 +110,10 @@ public:
         for (uint64_t k = first; k < c; ++k)
         {
             const auto& e = events[(size_t) (k % kMaxEvents)];
-            if (e.pos >= from && e.pos < to) out.push_back (e);
+            if(e.seq.load()!=k*2+2)continue;
+            const auto pos=e.pos.load(); const auto bits=e.bits.load();
+            if(e.seq.load()!=k*2+2)continue;
+            if(pos>=from&&pos<to)out.push_back({pos,uint8_t(bits),uint8_t(bits>>8),uint8_t(bits>>16),uint8_t(bits>>24)});
         }
         return out;
     }
@@ -114,9 +123,10 @@ public:
 
 private:
     static int16_t toI16 (float v) { v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v); return (int16_t) std::lrint (v * 32767.0f); }
-    std::vector<int16_t> data;
-    std::vector<uint8_t> peaks;
-    std::vector<GuldEvent> events;
+    struct AtomicEvent{std::atomic<uint64_t> seq{0},pos{0};std::atomic<uint32_t> bits{0};};
+    std::unique_ptr<std::atomic<uint64_t>[]> data;
+    std::unique_ptr<std::atomic<uint8_t>[]> peaks;
+    std::unique_ptr<AtomicEvent[]> events;
     uint64_t length = 0;
     double sr = 48000.0;
     float blockPeak = 0; int blockFill = 0;

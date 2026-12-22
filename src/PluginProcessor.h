@@ -5,6 +5,8 @@
 #include "Params.h"
 #include "Presets.h"
 #include "Slingan.h"
+#include "LoopTransport.h"
+#include <bitset>
 
 // DEMO: byggs med -DSPAN_DEMO=ON. Samma kod, men bara några rattar öppna.
 #ifndef SPAN_DEMO
@@ -77,7 +79,8 @@ public:
 
 private:
     void pushUndo();
-    std::vector<juce::ValueTree> undoStack;
+    std::vector<juce::MemoryBlock> undoStack;
+    void restoreState(const void*,int,bool);
     void timerCallback() override;
     void installBank (std::shared_ptr<sp::Bank> b);
     std::shared_ptr<sp::Bank> currentBank() const { const juce::ScopedLock sl (bankLock); return bank; }
@@ -88,7 +91,9 @@ private:
     sp::ParamCache cache;
     sp::EngineParams params;
     double freePpq = 0.0;
-    juce::Array<int> held;
+    std::bitset<128> held;
+    tf::LoopTimeline timeline;
+    int spokeToggle=0;
     juce::AudioBuffer<float> sideBuf { 2, 8192 };
     std::atomic<float>* midiSpel = nullptr;
 

@@ -27,14 +27,14 @@ public:
         auto r = getLocalBounds();
         g.setColour (sodium);
         g.setFont (juce::FontOptions (44.0f, juce::Font::bold).withHorizontalScale (0.85f));
-        tele::plaque(g,(r.removeFromTop (48) .withWidth(111)).toFloat().reduced(1),U ("SPÅN"));
+        g.drawText(U("SPÅN"),r.removeFromTop(48).withWidth(120),juce::Justification::centredLeft);
         g.setColour (muted);
         g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
         if (SpanProcessor::isDemo) g.setColour (sodium);
         g.drawText (SpanProcessor::isDemo ? sprak::tr ("DEMO · MASKINHALLEN") : sprak::tr ("MASKINHALLEN"), r.removeFromTop (12), juce::Justification::centredLeft);
-        g.setColour (muted);
+        g.setColour(tema::screenInk);
         g.setFont (juce::FontOptions (9.0f));
-        g.drawText (sprak::tr ("Phunkshunz AUDIO"), r.removeFromTop (12), juce::Justification::centredLeft);
+        g.drawText (sprak::tr ("Phunkshunz Audio · v2.1.0"), r.removeFromTop (12), juce::Justification::centredLeft);
         // spånstrimlor
         for (int i = 0; i < 9; ++i)
         {
@@ -85,11 +85,11 @@ public:
         }
         frys.setColour (juce::TextButton::buttonOnColourId, concrete);
         addAndMakeVisible (frys);
-        dice.accent = ArmColours::lane (lane);
+        dice.accent = sodium;
         dice.setTooltip (U ("Slumpa ") + U (laneName (lane)) + U (": nya inställningar inom gränser som passar spåret, och ett nytt mönster."));
         dice.onClick = [this] { proc.randomiseLane (lane); };
         addAndMakeVisible (dice);
-        for (auto& k : knobs) { k.setAccent (ArmColours::lane (lane)); addAndMakeVisible (k); }
+        for (auto& k : knobs) { k.setAccent (sodium); addAndMakeVisible (k); }
     }
 
     void setView (const View& v) { view = v; repaint (rollArea); }
@@ -97,16 +97,16 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (4, 3);
-        nameBtn.setBounds (r.removeFromLeft (66).reduced (0, 9));
+        nameBtn.setBounds (r.removeFromLeft (76).reduced (0, 10));
         r.removeFromLeft (4);
-        for (auto& k : knobs) k.setBounds (r.removeFromLeft (40));
+        for (auto& k : knobs) k.setBounds (r.removeFromLeft (55));
         r.removeFromLeft (4);
-        frys.setBounds (r.removeFromLeft (44).reduced (0, 12));
+        frys.setBounds (r.removeFromLeft (56).reduced (0, 14));
         r.removeFromLeft (4);
-        auto nb = r.removeFromLeft (50).reduced (0, 12);
+        auto nb = r.removeFromLeft (60).reduced (0, 14);
         nextBtn.setBounds (nb);
         r.removeFromLeft (4);
-        dice.setBounds (r.removeFromLeft (24).withSizeKeepingCentre (22, 22));
+        dice.setBounds (r.removeFromLeft (32).withSizeKeepingCentre (28, 28));
         r.removeFromLeft (4);
         rollArea = r;
     }
@@ -116,8 +116,8 @@ public:
         g.setColour (panel);
         g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5.0f);
         auto ra = rollArea.toFloat();
-        g.setColour (tema::paperHi);
-        g.fillRoundedRectangle (ra, 4.0f);
+        g.setColour(tema::screen);
+        g.fillRoundedRectangle(ra,4.0f);
 
         const auto& pat = view.cur[lane];
         const float gain = view.laneGain[lane];
@@ -149,23 +149,23 @@ public:
             if (x < ra.getX() + 2 || x > ra.getRight() - 4) continue;
             const float h = (st.accent ? 0.86f : (st.ghost ? 0.36f : 0.62f)) * (ra.getHeight() - 8.0f);
             const float a = (s < 0 ? 0.35f : 1.0f) * (0.35f + 0.65f * gain);
-            g.setColour (col.withAlpha (a));
+            g.setColour(col.brighter(.32f).withAlpha(a));
             const float w = std::max (3.0f, px * 0.55f);
             g.fillRoundedRectangle (x, ra.getBottom() - 4.0f - h, w, h, 1.5f);
             if (st.rev) { g.setColour (ground.withAlpha (a)); g.fillRect (x, ra.getBottom() - 4.0f - h, w, 2.0f); }
         }
         // spelhuvud
-        g.setColour (text.withAlpha (0.25f + 0.6f * view.hitFlash[lane]));
+        g.setColour(tema::paperHi.withAlpha(.25f+.6f*view.hitFlash[lane]));
         g.fillRect (x0 - 1.0f, ra.getY() + 1, 2.0f, ra.getHeight() - 2);
         // info
-        g.setColour (muted);
+        g.setColour(tema::screenInk);
         g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
         juce::String info = juce::String (len) + " steg";
         if (pat.tone > 0.05f) info << U (" · ljusare"); else if (pat.tone < -0.05f) info << U (" · mörkare");
         g.drawText (sprak::tr (info), rollArea.reduced (6, 3), juce::Justification::topRight, false);
         if (gain < 0.5f && lane != LKick)
         {
-            g.setColour (muted.withAlpha (0.8f));
+            g.setColour(tema::screenInk.withAlpha(.8f));
             g.drawText (U ("vilar (Bågen)"), rollArea.reduced (6, 3), juce::Justification::bottomRight, false);
         }
         // nivåmätare
@@ -446,25 +446,24 @@ class SpanContent : public juce::Component, private juce::Timer
 public:
     explicit SpanContent (SpanProcessor& p)
         : proc (p), boxes (p), workshop (p),
-          guld (p.engine.guld, { panel, line, sodium.withAlpha (0.8f), cold, concrete, text, muted, cold })
+          guld(p.engine.guld,{tema::screen,tema::inkSoft,sodium.brighter(.3f),cold,concrete,tema::screenInk,tema::screenInk.withAlpha(.7f),sodium})
     {
         auto& s = proc.apvts;
         logo.onClick = [this] { about.setVisible (true); about.toFront (false); };
         addAndMakeVisible (logo);
 
         presetBox.setTextWhenNothingSelected ("PRESET");
-        juce::String group;
-        int itemId = 1;
-        for (const auto& pr : presets())
-        {
-            const int idx = itemId++;
-            if (! SpanProcessor::presetAllowed (idx - 1)) continue;
-            if (pr.group != group) { group = pr.group; presetBox.addSectionHeading (group); }
-            presetBox.addItem (pr.name, idx);
-        }
-        presetBox.onChange = [this] { const int i = presetBox.getSelectedId() - 1; if (i >= 0) proc.applyPreset (i); };
-        if (proc.currentPreset.load() >= 0) presetBox.setSelectedId (proc.currentPreset.load() + 1, juce::dontSendNotification);
-        addAndMakeVisible (presetBox);
+        for(const auto& pr:presets())if(!groups.contains(pr.group))groups.add(pr.group);
+        for(int i=0;i<groups.size();++i)category.addItem(groups[i],i+1);
+        category.onChange=[this]{fillPresets(true);};
+        category.setSelectedId(1,juce::dontSendNotification);
+        presetBox.onChange=[this]{int i=presetBox.getSelectedId()-1;if(i>=0)proc.applyPreset(i);};
+        prevPreset.onClick=[this]{stepPreset(-1);};nextPreset.onClick=[this]{stepPreset(1);};
+        savePreset.onClick=[this]{chooseBank(true);};loadPreset.onClick=[this]{chooseBank(false);};
+        ab.onClick=[this]{if(!abState.getSize()){proc.getStateInformation(abState);ab.setButtonText("B");}
+          else{juce::MemoryBlock now;proc.getStateInformation(now);proc.setStateInformation(abState.getData(),(int)abState.getSize());abState=std::move(now);ab.setButtonText(ab.getButtonText()=="A"?"B":"A");}};
+        for(auto* c:std::array<juce::Component*,7>{&category,&presetBox,&prevPreset,&nextPreset,&savePreset,&loadPreset,&ab})addAndMakeVisible(c);
+        fillPresets(false);
 
         auto combo = [&] (ParamCombo& c, const char* id, const juce::String& tip) { c.attach (s, id); c.setTooltip (tip); addAndMakeVisible (c); };
         combo (tonart, "tonart", U ("Tonart. Basen och TON-spånen pitchas in i den. Håll en MIDI-ton för att byta live."));
@@ -503,6 +502,7 @@ public:
         undoBtn.setTooltip (U ("Tillbaka till hur det var före senaste slumpen eller presetet."));
         undoBtn.onClick = [this] { proc.undo(); };
         addAndMakeVisible (allBtn); addAndMakeVisible (undoBtn);
+        allDice.onClick=[this]{proc.randomiseAll();};addAndMakeVisible(allDice);
 
         for (int i = 0; i < kLanes; ++i)
         {
@@ -541,7 +541,7 @@ public:
             if (auto* k = dynamic_cast<Knob*> (c)) k->slider.setTooltip (tip);
             else if (auto* t = dynamic_cast<juce::SettableTooltipClient*> (c)) t->setTooltip (tip);
         }
-        allBtn.setVisible (false); undoBtn.setVisible (false); // köpknappen sitter där
+        allBtn.setVisible (false); allDice.setVisible(false);savePreset.setEnabled(false);loadPreset.setEnabled(false);ab.setEnabled(false);undoBtn.setVisible (false); // köpknappen sitter där
         buyBtn.setButtonText (U ("KÖP FULLVERSION"));
         buyBtn.setTooltip (U ("Lås upp allt i SPÅN: €20, eller alla 13 maskiner för €89"));
         buyBtn.setColour (juce::TextButton::buttonColourId, sodium);
@@ -570,38 +570,30 @@ public:
 
     void resized() override
     {
-        logo.setBounds (14, 10, 160, 76);
-        presetBox.setBounds (182, 12, 230, 26);
-        tonart.setBounds (418, 12, 58, 26);
-        skala.setBounds (482, 12, 104, 26);
-        dna.setBounds (592, 12, 132, 26);
-        egenBtn.setBounds (728, 12, 58, 26);
-        int x = 182;
-        for (auto* k : { &svang, &bage, &glid, &skiva, &band, &ut }) { k->setBounds (x, 42, 52, 58); x += 54; }
-        bageLen.setBounds (512, 66, 88, 24);
-        ettan.setBounds (606, 66, 88, 24);
-        alder.setBounds (700, 66, 86, 24);
-        nextBtn.setBounds (812, 10, 176, 36);
-        allBtn.setBounds (812, 50, 110, 20);
-        undoBtn.setBounds (926, 50, 62, 20);
-        buyBtn.setBounds (812, 49, 176, 22);
-        backBtn.setBounds (812, 74, 84, 24);
-        energyArea = { 902, 74, 86, 24 };
-        int y = 106;
-        for (auto& s : strips) { s->setBounds (8, y, 784, 52); y += 52; }
-        boxes.setBounds (798, 106, 194, 416);
-        workshop.setBounds (8, 106, 784, 416);
-        guld.setBounds (8, 528, 984, 104);
+        logo.setBounds(14,10,170,84);
+        category.setBounds(190,12,120,28); presetBox.setBounds(314,12,160,28);
+        prevPreset.setBounds(478,12,30,28);nextPreset.setBounds(511,12,30,28);
+        savePreset.setBounds(547,12,55,28);loadPreset.setBounds(606,12,55,28);ab.setBounds(665,12,40,28);
+        tonart.setBounds(715,12,64,28);skala.setBounds(785,12,100,28);dna.setBounds(890,12,132,28);egenBtn.setBounds(1027,12,63,28);
+        int x=190;for(auto* k:{&svang,&bage,&glid,&skiva,&band,&ut}){k->setBounds(x,44,64,66);x+=67;}
+        bageLen.setBounds(600,75,95,28);ettan.setBounds(701,75,95,28);alder.setBounds(802,75,95,28);
+        nextBtn.setBounds(912,48,148,34);allBtn.setBounds(1064,48,86,34);allDice.setBounds(1152,48,32,34);
+        undoBtn.setBounds(912,85,78,25);backBtn.setBounds(994,85,92,25);buyBtn.setBounds(912,48,272,34);
+        energyArea={1090,85,94,25};
+        int y=120;for(auto& st:strips){st->setBounds(8,y,920,57);y+=58;}
+        boxes.setBounds(934,120,258,464);
+        workshop.setBounds(8,120,920,464);
+        guld.setBounds(8,590,1184,152);
         about.setBounds (getLocalBounds());
     }
 
     void paint (juce::Graphics& g) override
     {
         tele::chassis(g,getWidth(),getHeight());
-        tele::enamel (g, { 4.0f, 3.0f, (float) getWidth() - 8.0f, 96.0f });   // krämvit rubrikpanel
-        label (g, { 512, 52, 88, 14 }, U ("BÅGENS LÄNGD"));
-        label (g, { 606, 52, 88, 14 }, "ETTAN");
-        label (g, { 700, 52, 86, 14 }, U ("ÅLDER"));
+        tele::enamel (g, { 4.0f, 3.0f, (float) getWidth() - 8.0f, 112.0f });   // krämvit rubrikpanel
+        label (g, {600,58,95,14}, U ("BÅGENS LÄNGD"));
+        label (g, {701,58,95,14}, "ETTAN");
+        label (g, {802,58,95,14}, U ("ÅLDER"));
         // energi + takt
         g.setColour (raised);
         g.fillRoundedRectangle (energyArea.toFloat(), 4.0f);
@@ -623,10 +615,23 @@ private:
             repaint (energyArea);
         }
         const int cp = proc.currentPreset.load();
-        if (cp >= 0 && presetBox.getSelectedId() != cp + 1) presetBox.setSelectedId (cp + 1, juce::dontSendNotification);
+        if(cp>=0 && cp<(int)presets().size() && presetBox.getSelectedId()!=cp+1){auto gi=groups.indexOf(presets()[(size_t)cp].group)+1;if(category.getSelectedId()!=gi){category.setSelectedId(gi,juce::dontSendNotification);fillPresets(false);}presetBox.setSelectedId(cp+1,juce::dontSendNotification);}
         undoBtn.setEnabled (proc.canUndo());
     }
 
+    void fillPresets(bool selectFirst){presetBox.clear(juce::dontSendNotification);const auto g=category.getText();int first=-1;
+       for(int i=0;i<(int)presets().size();++i)if(presets()[(size_t)i].group==g&&SpanProcessor::presetAllowed(i)){presetBox.addItem(presets()[(size_t)i].name,i+1);if(first<0)first=i+1;}
+       if(selectFirst&&first>0)presetBox.setSelectedId(first,juce::sendNotificationSync);}
+    void stepPreset(int dir){const int n=presetBox.getNumItems();if(n>0){int i=presetBox.getSelectedItemIndex();presetBox.setSelectedItemIndex((i+dir+n)%n,juce::sendNotificationSync);}}
+    void chooseBank(bool save){
+       if(SpanProcessor::isDemo)return;
+       auto folder=juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Phunkshunz/SPAN/Presets");folder.createDirectory();
+       chooser=std::make_unique<juce::FileChooser>(save?"Save preset":"Load preset",folder,"*.spanpreset");
+       chooser->launchAsync((save?juce::FileBrowserComponent::saveMode:juce::FileBrowserComponent::openMode)|juce::FileBrowserComponent::canSelectFiles|(save?juce::FileBrowserComponent::warnAboutOverwriting:0),[this,save](const juce::FileChooser& fc){
+          auto f=fc.getResult();if(f==juce::File{})return;
+          if(save){juce::MemoryBlock m;proc.getStateInformation(m);f.withFileExtension("spanpreset").replaceWithData(m.getData(),m.getSize());}
+          else if(f.existsAsFile()&&f.getSize()<2*1024*1024){juce::MemoryBlock m;if(f.loadFileAsData(m))proc.setStateInformation(m.getData(),(int)m.getSize());}
+       });}
     void chooseGroove()
     {
         chooser = std::make_unique<juce::FileChooser> (U ("Välj ett trumloop"), juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
@@ -637,7 +642,8 @@ private:
     SpanProcessor& proc;
     View view;
     Logo logo;
-    juce::ComboBox presetBox;
+    juce::ComboBox presetBox,category;juce::StringArray groups;
+    juce::TextButton prevPreset{"<"},nextPreset{">"},savePreset{"SAVE"},loadPreset{"LOAD"},ab{"A/B"};juce::MemoryBlock abState;DiceButton allDice;
     ParamCombo tonart, skala, dna, bageLen, ettan, alder;
     juce::TextButton egenBtn, nextBtn, backBtn, allBtn { "SLUMPA ALLT" }, undoBtn { sprak::trU ("ÅNGRA") };
     juce::TextButton buyBtn;
@@ -647,7 +653,7 @@ private:
     BoxesPanel boxes;
     Workshop workshop;
     mh::GuldTimeline guld;
-    AboutOverlay about { U ("SPÅN"), U ("svarven i Maskinhallen") + " · v2.0" };
+    AboutOverlay about { U ("SPÅN"), U ("svarven i Maskinhallen") + " · v2.1.0" };
     juce::Rectangle<int> energyArea;
     std::unique_ptr<juce::FileChooser> chooser;
 };
@@ -669,9 +675,9 @@ SpanEditor::SpanEditor (SpanProcessor& p) : AudioProcessorEditor (&p), proc (p)
     addAndMakeVisible (sprakKnapp);
     if (! SpanProcessor::isDemo) addChildComponent (licensRuta);
     setResizable (true, true);
-    setResizeLimits (kW * 3 / 4, kH * 3 / 4, kW * 3 / 2, kH * 3 / 2);
+    setResizeLimits(780,488,1560,975);
     getConstrainer()->setFixedAspectRatio ((double) kW / kH);
-    setSize (kW, kH);
+    setSize(960,600);
 }
 
 SpanEditor::~SpanEditor() { setLookAndFeel (nullptr); }
@@ -696,7 +702,7 @@ void SpanEditor::resized()
     content->setTransform (juce::AffineTransform::scale (s));
     // SV | EN, i samma skala som panelen
     sprakKnapp.setTransform (juce::AffineTransform::scale (s));
-    sprakKnapp.setBounds (14 + 118, 10 + 56, 38, 14);
+    sprakKnapp.setBounds(1110,12,74,28);
     licensRuta.setBounds (getLocalBounds());
     licensRuta.toFront (false);
 }

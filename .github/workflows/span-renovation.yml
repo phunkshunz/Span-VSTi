@@ -1,0 +1,104 @@
+name: SPAN 2.1.0 native regression and seven formats
+on:
+  push:
+    branches: [dot/span-2.1-renovation]
+    paths: ['.github/workflows/span-renovation.yml']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxtst-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev pkg-config xvfb xauth
+      - run: |
+          cmake -S . -B build -G Ninja -DSPAN_FORMATS=VST3 -DSPAN_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build --parallel 3 --target Span_VST3 Span_CLAP SpanTest SpanSnapshot SpanLoopTest span_format_smoke
+      - name: Native process tests and screenshots
+        run: |
+          mkdir -p packaged
+          xvfb-run -a build/SpanTest_artefacts/Release/SpanTest
+          xvfb-run -a build/SpanLoopTest_artefacts/Release/SpanLoopTest
+          xvfb-run -a build/SpanSnapshot_artefacts/Release/SpanSnapshot packaged
+      - name: Verify Linux binary metadata and geometry
+        run: |
+          export HOME=$(mktemp -d)
+          xvfb-run -a python scripts/pack-span.py platform --os LINUX --out packaged
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SPAN-LINUX-2.1.0
+          path: packaged/
+          if-no-files-found: warn
+  formats:
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: OSX
+            runner: macos-15-intel
+          - platform: WIN
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Configure Mac Universal
+        if: matrix.platform == 'OSX'
+        run: cmake -S . -B build -DSPAN_FORMATS="VST3;AU" -DSPAN_TESTS=ON -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: Configure Windows x64
+        if: matrix.platform == 'WIN'
+        run: cmake -S . -B build -A x64 -DSPAN_FORMATS=VST3 -DSPAN_TESTS=ON
+      - name: Build native VST3 and CLAP
+        run: cmake --build build --config Release --parallel 3 --target Span_VST3 Span_CLAP span_format_smoke
+      - name: Build AU
+        if: matrix.platform == 'OSX'
+        run: cmake --build build --config Release --parallel 3 --target Span_AU
+      - name: Verify native metadata, geometry, packaging
+        run: python scripts/pack-span.py platform --os ${{ matrix.platform }} --out packaged
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPAN-${{ matrix.platform }}-2.1.0
+          path: packaged/
+          if-no-files-found: error
+  combine:
+    runs-on: ubuntu-24.04
+    needs: [linux,formats]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SPAN-*-2.1.0
+          path: downloaded
+      - run: python scripts/pack-span.py aggregate --inputs downloaded --out release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPAN_2.1.0_ALL_FORMATS
+          path: release/*.zip
+          if-no-files-found: error
+      - name: Keep verified assets in a collaborator-only draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="span-test-2.1.0-${GITHUB_SHA:0:8}"
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > /tmp/sp-status 2>/dev/null; then
+            test "$(cat /tmp/sp-status)" = true
+            echo "Existing same-commit draft retained."
+          else
+            gh release create "$tag" release/*.zip --target "$GITHUB_SHA" --draft --prerelease --title "SPÅN 2.1.0 — evolving groove instrument A" --notes "Mac universal VST3/AU/CLAP, Windows and Linux x64 VST3/CLAP. Native processor loop, reverse, GULD precision QA and real editor screenshots. 160 original factory presets. Existing licensing unchanged. Physical DAW listening and sale approval remain. Collaborator test only."
+          fi

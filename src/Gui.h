@@ -76,8 +76,20 @@ public:
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                            float startAngle, float endAngle, juce::Slider& s) override
     {
-        tele::dial(g,x+w*.5f,y+h*.5f,juce::jmin(w,h)*.47f,startAngle+pos*(endAngle-startAngle),startAngle,endAngle,
-                   !s.isEnabled()?ArmColours::line2:s.isMouseOverOrDragging()?s.findColour(juce::Slider::rotarySliderFillColourId).brighter(.25f):s.findColour(juce::Slider::rotarySliderFillColourId));
+        using namespace juce;
+        const float a0=startAngle,a1=endAngle;juce::ignoreUnused(s);
+        const float d=std::max(8.f,std::min(68.f,std::min(float(w),float(h))-14));
+        Rectangle<float> b(float(x)+(w-d)*.5f,float(y)+(h-d)*.5f,d,d);
+        g.setGradientFill(ColourGradient(Colour(0xffe1d7bc),b.getX(),b.getY(),Colour(0xff716451),b.getRight(),b.getBottom(),false));g.fillEllipse(b.expanded(4));
+        g.setColour(Colour(0xff302923));g.drawEllipse(b.expanded(3),1.2f);g.setColour(Colour(0xff4a4139));
+        for(int i=0;i<13;++i){const float a=a0+(a1-a0)*float(i)/12.f;auto c=b.getCentre();auto q=Point<float>(std::sin(a),-std::cos(a));g.drawLine(Line<float>(c+q*(d*.5f+6.f),c+q*(d*.5f+9.f)),1.f);}
+        Path track;track.addCentredArc(b.getCentreX(),b.getCentreY(),d*.5f+3,d*.5f+3,0,a0,a1,true);g.setColour(Colour(0xff6e6556));g.strokePath(track,PathStrokeType(2.f));
+        Path arc;arc.addCentredArc(b.getCentreX(),b.getCentreY(),d*.5f+3,d*.5f+3,0,a0,a0+(a1-a0)*pos,true);
+        g.setColour(ArmColours::sodium.brighter(.12f));g.strokePath(arc,PathStrokeType(3.1f));
+        g.setGradientFill(ColourGradient(Colour(0xff6a6865),b.getX(),b.getY(),Colour(0xff26282a),b.getRight(),b.getBottom(),false));g.fillEllipse(b);g.setColour(Colour(0xffb3a99b));g.drawEllipse(b.reduced(.7f),.8f);
+        g.setColour(Colour(0xff151719));g.drawEllipse(b.reduced(3.0f),1.3f);g.setColour(Colour(0xff85817a).withAlpha(.55f));g.drawEllipse(b.reduced(4.5f),.7f);
+        float a=a0+(a1-a0)*pos;auto c=b.getCentre();g.setColour(tema::paperHi);
+        g.drawLine(Line<float>(c+Point<float>(std::sin(a),-std::cos(a))*d*.17f,c+Point<float>(std::sin(a),-std::cos(a))*d*.40f),2.2f);
     }
 
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& bg, bool over, bool down) override
@@ -274,11 +286,11 @@ public:
         auto r = getLocalBounds().toFloat().reduced (1.0f);
         const float s = std::min (r.getWidth(), r.getHeight());
         auto b = juce::Rectangle<float> (s, s).withCentre (r.getCentre());
-        g.setColour (down ? accent : (over ? accent.withAlpha (0.35f) : raised));
-        g.fillRoundedRectangle (b, s * 0.22f);
+        g.setColour(down?accent:raised);g.fillRoundedRectangle(r,4);
+        b=b.reduced(3);g.setColour(juce::Colour(0xffe7d2a7));g.fillRoundedRectangle(b,3);
         g.setColour (over || down ? accent : line2);
         g.drawRoundedRectangle (b.reduced (0.5f), s * 0.22f, 1.0f);
-        g.setColour (down ? ArmColours::ground : (over ? ArmColours::text : accent));
+        g.setColour(accent.darker(.65f));
         const float d = s * 0.17f;
         auto dot = [&] (float x, float y) { g.fillEllipse (b.getX() + b.getWidth() * x - d * 0.5f, b.getY() + b.getHeight() * y - d * 0.5f, d, d); };
         const int f = face;

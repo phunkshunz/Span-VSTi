@@ -350,7 +350,7 @@ public:
     {
         if (bar <= appliedBar) return;
         int64_t from = appliedBar + 1;
-        if (bar - from > 4096) from = bar - 4096;
+        if (bar - from > 256) from = bar - 256;
         for (int64_t b = from; b <= bar; ++b) applyBar (b, g, energyMul);
         appliedBar = bar;
     }
@@ -366,7 +366,7 @@ public:
         }
         int64_t minBase = bar;
         for (auto& L : lanes) minBase = std::min (minBase, L.baseBar);
-        appliedBar = std::max<int64_t> (minBase, bar - 4096) - 1;
+        appliedBar = std::max<int64_t> (minBase, bar - 256) - 1;
         advanceTo (bar, g, energyMul);
     }
 

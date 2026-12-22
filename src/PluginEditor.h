@@ -17,7 +17,7 @@ public:
     void resized() override;
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
-    static constexpr int kW = 1000, kH = 640;
+    static constexpr int kW = 1200, kH = 750;
     SpanProcessor& proc;
 
 private:

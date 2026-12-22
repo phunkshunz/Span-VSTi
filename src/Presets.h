@@ -82,6 +82,48 @@ inline const std::vector<Preset>& presets()
                 out.push_back (std::move (p));
             }
         }
+        // Original role-based recipes. Keep the 64 legacy indices intact.
+        struct Circuit {const char* group;const char* name;int dna;float swing;float drift;int age;float levels[6];int cycles[6];float arc;};
+        static const Circuit circuits[]={
+         {"CLASSIC CIRCUITS","Reduced Circuit",0,.44f,.13f,0,{.58f,.52f,.08f,.18f,.12f,.09f},{7,16,5,11,13,9},0},
+         {"CLASSIC CIRCUITS","Overhang",3,.91f,.24f,1,{.45f,.68f,.18f,.22f,.24f,.17f},{5,7,9,13,11,15},.1f},
+         {"CLASSIC CIRCUITS","Magnetic Tape",2,.75f,.36f,3,{.47f,.31f,.45f,.4f,.42f,.31f},{11,16,13,7,15,19},.4f},
+         {"CLASSIC CIRCUITS","Negative Space",0,.40f,.09f,0,{.41f,.36f,0,.26f,.08f,.0f},{13,16,16,5,17,7},0},
+         {"CLASSIC CIRCUITS","Rotating Valve",5,.83f,.38f,2,{.55f,.52f,.33f,.23f,.27f,.43f},{7,11,5,9,13,17},.25f},
+         {"CLASSIC CIRCUITS","Dub Relay",6,.61f,.22f,3,{.25f,.40f,.22f,.51f,.37f,.32f},{16,7,11,5,13,19},.2f},
+         {"CLASSIC CIRCUITS","Skewed Concrete",1,.69f,.47f,2,{.59f,.42f,.34f,.13f,.26f,.31f},{9,13,7,5,11,15},.3f},
+         {"CLASSIC CIRCUITS","Glass Motor",4,.82f,.20f,1,{.36f,.56f,.48f,.33f,.15f,.23f},{15,7,9,11,5,13},0},
+         {"DUB MACHINES","Submerged Walls",6,.56f,.28f,3,{.27f,.34f,.11f,.63f,.44f,.52f},{11,16,13,7,19,17},.38f},
+         {"DUB MACHINES","Echoing Shaft",3,.79f,.25f,1,{.33f,.42f,.18f,.55f,.33f,.43f},{7,9,11,5,19,13},.15f},
+         {"MICRO POLY","Fragment Shift",5,.95f,.48f,1,{.47f,.58f,.31f,.28f,.21f,.36f},{5,7,11,13,15,17},.12f},
+         {"MICRO POLY","Wider Teeth",4,.66f,.32f,2,{.50f,.47f,.24f,.44f,.29f,.30f},{9,13,17,7,15,11},.3f},
+         {"FOUND SOUNDS","Short Fibre",2,.81f,.44f,2,{.51f,.42f,.59f,.19f,.42f,.36f},{7,11,13,17,5,19},.3f},
+         {"FOUND SOUNDS","Vocal Shavings",4,.87f,.30f,1,{.33f,.39f,.66f,.29f,.21f,.39f},{5,9,7,11,19,13},.15f},
+         {"LONG ARC","Dawn Shift",3,.64f,.20f,0,{.42f,.53f,.17f,.28f,.41f,.25f},{16,7,11,13,17,5},.8f},
+         {"LONG ARC","Night Conveyor",5,.89f,.42f,3,{.53f,.49f,.31f,.34f,.31f,.42f},{7,11,17,13,19,9},.95f}
+        };
+        static const char* forms[]={"Floor","Counterpulse","Broken Air","Afterhours","Long Form","Ghost Mix"};
+        for(int i=0;i<16;++i)for(int f=0;f<6;++f){
+            const auto& c=circuits[i];Preset p;
+            p.group=c.group;p.name=juce::String(c.name)+" / "+forms[f];p.seed=mh::hashMix(0x5a12,i,f);
+            auto add=[&](juce::String id,float v){p.values.emplace_back(id,v);};
+            add("dna",c.dna);add("svang",c.swing);add("alder",c.age);add("tonart",(i*5)%12);add("skala",i%3);
+            add("bage",f==4?std::max(.75f,c.arc):c.arc);add("bagelangd",f==4?3:1);
+            add("band",i%4*.11f+.12f);add("skiva",c.age==3?.25f:.06f);add("glid",f==1?.5f:.18f);
+            add("k_ton",46+(i%6)*1.5f);add("k_langd",f==0?.42f:.27f);add("k_klick",f==3?.16f:.34f);
+            add(lid(0,"niva"),.82f);add(lid(1,"niva"),f==2?.40f:.67f);add(lid(1,"tathet"),f==1?.65f:.32f);
+            for(int l=2;l<kLanes;++l){int j=l-2;float level=c.levels[j];
+                if(f==2 && (l==LTon||l==LRost))level*=.35f;
+                if(f==5 && l==LSpoke)level=std::max(.48f,level);
+                add(lid(l,"niva"),level);add(lid(l,"drift"),f==0?c.drift*.5f:c.drift);
+                add(lid(l,"steg"),float(f==0?16:c.cycles[(j+(f==1?1:0))%6]));
+                add(lid(l,"tathet"),f==1?.68f:(f==2?.24f:.40f));
+                add(lid(l,"farg"),f==3?-.40f:(f==1?.20f:0));
+                add(lid(l,"bakl"),f==5?.65f:(f==3?.20f:.04f));
+                add(lid(l,"pan"),f==2?.75f:.30f);add(lid(l,"langd"),f==2?.28f:(f==3?.9f:.62f));
+            }
+            out.push_back(std::move(p));
+        }
         return out;
     }();
     return all;

@@ -1,10 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SPAN VERSION 2.0.0)
+project(SPAN VERSION 2.1.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+include(FetchContent)
 # JUCE hämtas automatiskt vid bygget (eller från JUCE_DIR om den finns lokalt)
 if(DEFINED JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
     add_subdirectory(${JUCE_DIR} juce)
@@ -37,8 +38,9 @@ else()
     set(SPAN_LV2 "https://phunkshunz.github.io/lv2/Span")
 endif()
 
+set(SPAN_FORMATS "VST3;AU;Standalone;${PHZ_EXTRA_FORMATS}" CACHE STRING "Formats")
 juce_add_plugin(Span
-    COMPANY_NAME "Phunkshunz AUDIO"
+    COMPANY_NAME "Phunkshunz Audio"
     PRODUCT_NAME "${SPAN_PRODUCT}"
     BUNDLE_ID "${SPAN_BUNDLE}"
     PLUGIN_MANUFACTURER_CODE Phnk
@@ -52,7 +54,7 @@ juce_add_plugin(Span
     VST3_CATEGORIES Instrument Sampler Drum
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     LV2URI "${SPAN_LV2}"
-    FORMATS VST3 AU Standalone ${PHZ_EXTRA_FORMATS})
+    FORMATS ${SPAN_FORMATS})
 
 target_sources(Span
     PRIVATE
@@ -76,7 +78,6 @@ target_link_libraries(Span
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
 # Linux används bara för utveckling och tester: inget ljudkort, inga X-tillägg
@@ -92,6 +93,10 @@ if(MSVC)
     endif()
 endif()
 
+set(CLAP_JUCE_EXTENSIONS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(clapjuce GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git GIT_TAG cacbc07d54a86f35c2c4430ab37cdb57b6b746da GIT_SUBMODULES_RECURSE TRUE)
+FetchContent_MakeAvailable(clapjuce)
+clap_juce_extensions_plugin(TARGET Span CLAP_ID "${SPAN_BUNDLE}" CLAP_FEATURES instrument sampler synthesizer)
 # Testverktyg: cmake -B build -DSPAN_TESTS=ON
 option(SPAN_TESTS "Bygg testverktygen" OFF)
 if(SPAN_TESTS)
@@ -109,6 +114,14 @@ if(SPAN_TESTS)
     endforeach()
     target_sources(SpanTest PRIVATE tests/span_test.cpp)
     target_sources(SpanSnapshot PRIVATE tests/gui_snapshot.cpp)
+    juce_add_console_app(SpanLoopTest PRODUCT_NAME SpanLoopTest)
+    target_sources(SpanLoopTest PRIVATE tests/LoopHostTest.cpp src/PluginProcessor.cpp src/PluginEditor.cpp)
+    target_include_directories(SpanLoopTest PRIVATE src)
+    target_compile_definitions(SpanLoopTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 SPAN_TEST_UNLOCKED=1 JucePlugin_Name="SPAN" JUCE_ALSA=0 JUCE_JACK=0 JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XRENDER=0 JUCE_USE_XSHM=0)
+    target_link_libraries(SpanLoopTest PRIVATE juce::juce_audio_utils juce::juce_dsp)
+    add_executable(span_format_smoke tests/FormatSmoke.cpp)
+    target_include_directories(span_format_smoke PRIVATE "${JUCE_MODULES_DIR}/juce_audio_processors/format_types/VST3_SDK")
+    target_link_libraries(span_format_smoke PRIVATE clap-core ${CMAKE_DL_LIBS})
 endif()
 
 # Render the real plugin editor in CI without installing it into a DAW.

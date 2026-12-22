@@ -64,6 +64,7 @@ bool SpanProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void SpanProcessor::prepareToPlay (double sampleRate, int maxBlock)
 {
     sideBuf.setSize (2, std::max (maxBlock, 512) * 2);
+    timeline.reset();
     engine.prepare (sampleRate, guldMinutes ((int) pv (apvts, "guldmin")));
     if (hasCustomDna) engine.setCustomDna (customDna);
     setLatencySamples (Engine::latency());
@@ -77,13 +78,16 @@ void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     const int n = buffer.getNumSamples();
     if (n == 0) return;
 
-    double bpm = 124.0, ppq = freePpq; bool playing = true, host = false;
+    double bpm = 124.0, ppq = freePpq; bool playing = true, host = false, looping=false;
+    tf::LoopRange loop{};
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
             if (auto b = pos->getBpm()) { bpm = *b; host = true; }
             if (auto q = pos->getPpqPosition()) { ppq = *q; host = true; }
             playing = pos->getIsPlaying();
+            looping=pos->getIsLooping();
+            if(auto lp=pos->getLoopPoints()) loop={looping,lp->ppqStart,lp->ppqEnd};
             if (! host) playing = true;
         }
     bpm = juce::jlimit (40.0, 300.0, bpm);
@@ -92,6 +96,7 @@ void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     const bool spela = midiSpel != nullptr && midiSpel->load() > 0.5f;
     for (const auto meta : midi)
     {
+        if(meta.numBytes<1 || meta.numBytes>3)continue;
         const auto m = meta.getMessage();
         if (m.isNoteOn())
         {
@@ -102,14 +107,14 @@ void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 if (k >= 36 && k < 36 + sp::kLanes) engine.midiHit (k - 36, -1, vel, meta.samplePosition);
                 else if (k >= 48) engine.midiHit (sp::LTon, k, vel, meta.samplePosition);
             }
-            else held.addIfNotAlreadyThere (k);
+            else held.set((size_t)k);
         }
-        else if (m.isNoteOff()) held.removeFirstMatchingValue (m.getNoteNumber());
-        else if (m.isAllNotesOff() || m.isAllSoundOff()) held.clear();
+        else if (m.isNoteOff()) held.reset((size_t)m.getNoteNumber());
+        else if (m.isAllNotesOff() || m.isAllSoundOff()) held.reset();
     }
-    if (spela) held.clear();
+    if (spela) held.reset();
     int lowest = -1;
-    for (auto k : held) if (lowest < 0 || k < lowest) lowest = k;
+    for(int k=0;k<128;++k)if(held.test((size_t)k)){lowest=k;break;}
     engine.heldNote.store (lowest);
     midi.clear();
 
@@ -130,19 +135,20 @@ void SpanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     buffer.clear();
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
-    if (R == nullptr)
-    {
-        float tmp[2048];
-        for (int s = 0; s < n; s += 2048)
-        {
-            const int m = std::min (2048, n - s);
-            engine.process (params, bpm, ppq + s * bpm / 60.0 / getSampleRate(), playing, L + s, tmp, m,
-                            inL != nullptr ? inL + s : nullptr, inR != nullptr ? inR + s : nullptr);
-            for (int i = 0; i < m; ++i) L[s + i] = 0.5f * (L[s + i] + tmp[i]);
-        }
+    const double inc=bpm/60.0/getSampleRate();
+    timeline.begin(playing,ppq,inc,loop,looping);
+    int done=0;
+    while(done<n) {
+        auto seg=timeline.next(std::min(2048,n-done),inc);
+        if(seg.wrapsBefore)engine.transportWrap();
+        float tmp[2048]{};
+        engine.process(params,bpm,seg.ppq,playing,L+done,R?R+done:tmp,seg.samples,inL?inL+done:nullptr,inR?inR+done:nullptr,done);
+        if(!R)for(int i=0;i<seg.samples;++i)L[done+i]=0.5f*(L[done+i]+tmp[i]);
+        done+=seg.samples;
     }
-    else engine.process (params, bpm, ppq, playing, L, R, n, inL, inR);
-    freePpq = ppq + n * bpm / 60.0 / getSampleRate();
+    timeline.finish();
+    freePpq=timeline.nextPpq();
+
 }
 
 // ------------------------------------------------------------ banker
@@ -151,7 +157,7 @@ void SpanProcessor::installBank (std::shared_ptr<Bank> b)
     const juce::ScopedLock sl (bankLock);
     if (bank != nullptr) retired.push_back ({ bank, juce::Time::getMillisecondCounter() });
     bank = std::move (b);
-    engine.bank.store (bank.get(), std::memory_order_release);
+    engine.bank.store (bank.get());
 }
 
 void SpanProcessor::timerCallback()
@@ -160,7 +166,7 @@ void SpanProcessor::timerCallback()
     {
         // gamla banker får leva 5 s, så att röster som spelar hinner klart
         const juce::ScopedLock sl (bankLock);
-        retired.erase (std::remove_if (retired.begin(), retired.end(), [now] (auto& r) { return now - r.second > 5000; }), retired.end());
+        retired.erase (std::remove_if (retired.begin(), retired.end(), [this] (auto& r) { return !engine.usesBank(r.first.get()); }), retired.end());
     }
     const bool playing = engine.isPlaying.load();
     const int64_t bar = engine.currentBar.load();
@@ -209,7 +215,7 @@ void SpanProcessor::chopIntoBank (const juce::File& f, int maxSpans, float repla
     nb->generation++;
     int perBox[kAllBoxes] {};
     for (auto& s : spans) ++perBox[s->box];
-    mh::Rng rng (seed ^ (uint32_t) juce::Time::getMillisecondCounter());
+    mh::Rng rng (seed ^ nb->generation);
     for (int b = 0; b < kNumBoxes; ++b)
     {
         auto& v = nb->boxes[(size_t) b];
@@ -234,8 +240,8 @@ void SpanProcessor::refreshSpoke()
     const int src = (int) pv (apvts, "spokekalla");   // 0 EGET, 1 VENTIL, 2 BÅDA, 3 SIDOKEDJA
     std::vector<float> l, r;
     double rate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
-    static int toggle = 0;
-    const bool useVentil = (src == 1 || (src == 2 && (++toggle & 1))) && slingan.isOpen() && slingan.isAlive (slingaChannel());
+    
+    const bool useVentil = (src == 1 || (src == 2 && (++spokeToggle & 1))) && slingan.isOpen() && slingan.isAlive (slingaChannel());
     if (src == 3)
     {
         // SIDOKEDJA: det spår du skickar in
@@ -302,7 +308,7 @@ void SpanProcessor::addToLibrary (const juce::StringArray& paths)
     // hacka direkt: upp till 12 av de nya filerna (alla om de är få)
     juce::StringArray pick;
     if (found.size() <= 12) pick = found;
-    else for (int i = 0; i < 12; ++i) pick.add (found[random.nextInt (found.size())]);
+    else for (int i=0;i<12;++i)pick.add(found[i]);
     std::weak_ptr<int> weak = alive;
     for (auto& s : pick)
     {
@@ -414,15 +420,21 @@ void SpanProcessor::applyPreset (int index)
     const auto& pr = all[(size_t) index];
     static const juce::StringArray keep { "ut", "radio", "radiotakt", "spokekalla", "slingakanal", "guldmin", "foljmidi", "kalla", "svar", "ata", "midispel" };
     pushUndo();
+    auto lockedParameter=[&](const juce::String& id){
+       for(int l=1;l<kLanes;++l)if(pv(apvts,lid(l,"frys"))>.5f)
+           for(auto n:{"niva","drift","tathet","farg","frys","tyst","steg","ton","langd","bakl","pan","alder","lada"})
+               if(id==lid(l,n))return true;
+       return false;
+    };
     for (auto* prm : getParameters())
         if (auto* a = dynamic_cast<juce::RangedAudioParameter*> (prm))
-            if (! keep.contains (a->paramID))
+            if (! keep.contains (a->paramID) && !lockedParameter(a->paramID))
             { a->beginChangeGesture(); a->setValueNotifyingHost (a->getDefaultValue()); a->endChangeGesture(); }
-    for (const auto& [id, v] : pr.values) setParam (id, v);
+    for (const auto& [id,v]:pr.values)if(!lockedParameter(id))setParam(id,v);
     currentPreset.store (index);
     // nya mönster i presetens anda (efter att parametrarna har landat)
     const uint32_t seed = pr.seed;
-    juce::Timer::callAfterDelay (60, [this, seed, weak = std::weak_ptr<int> (alive)] { if (! weak.expired()) engine.push ({ Cmd::NextAll, 0, seed }); });
+    engine.push({Cmd::NextAll,0,seed});
 }
 
 void SpanProcessor::nextAll() { engine.push ({ Cmd::NextAll, 0, (uint32_t) random.nextInt() }); }
@@ -439,7 +451,7 @@ void SpanProcessor::recall (int index) { engine.push ({ Cmd::Recall, 0, 0, index
 // ------------------------------------------------------------ slump och ångra
 void SpanProcessor::pushUndo()
 {
-    undoStack.push_back (apvts.copyState());
+    juce::MemoryBlock state; getStateInformation(state); undoStack.push_back(std::move(state));
     if (undoStack.size() > 24) undoStack.erase (undoStack.begin());
 }
 
@@ -447,10 +459,8 @@ bool SpanProcessor::undo()
 {
     if (isDemo) return false;
     if (undoStack.empty()) return false;
-    apvts.replaceState (undoStack.back());
-    undoStack.pop_back();
-    engine.push ({ Cmd::Back });   // mönstren tillbaka också
-    currentPreset.store (-1);
+    auto state=std::move(undoStack.back()); undoStack.pop_back();
+    restoreState(state.getData(),(int)state.getSize(),false);
     return true;
 }
 
@@ -489,13 +499,13 @@ static void randomLaneParams (SpanProcessor& p, int lane, juce::Random& r)
 
 void SpanProcessor::randomiseLane (int lane)
 {
-    if (isDemo) return;
+    if (isDemo || lane<0 || lane>=kLanes || (lane>0 && pv(apvts,lid(lane,"frys"))>0.5f)) return;
     pushUndo();
     juce::Random r;
     randomLaneParams (*this, lane, r);
     currentPreset.store (-1);
     if (lane > 0)
-        juce::Timer::callAfterDelay (60, [this, lane, weak = std::weak_ptr<int> (alive)] { if (! weak.expired()) nextLane (lane); });
+        nextLane(lane);
 }
 
 void SpanProcessor::randomiseAll()
@@ -504,8 +514,8 @@ void SpanProcessor::randomiseAll()
     pushUndo();
     juce::Random r;
     auto rnd = [&] (float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); };
-    setParam ("tonart", (float) r.nextInt (12));
-    setParam ("skala", (float) (r.nextFloat() < 0.8f ? r.nextInt (3) : 3 + r.nextInt (2)));
+    // Preserve confirmed tonality during global randomisation.
+    
     setParam ("dna", (float) r.nextInt (kNumDna - 1));
     setParam ("svang", rnd (0.5f, 1.0f));
     setParam ("glid", rnd (0.15f, 0.5f));
@@ -513,9 +523,9 @@ void SpanProcessor::randomiseAll()
     setParam ("skiva", rnd (0.0f, 0.3f));
     setParam ("band", rnd (0.1f, 0.45f));
     setParam ("ettan", (float) r.nextInt (2));
-    for (int l = 0; l < kLanes; ++l) randomLaneParams (*this, l, r);
+    for (int l=1;l<kLanes;++l)if(pv(apvts,lid(l,"frys"))<0.5f)randomLaneParams(*this,l,r);
     currentPreset.store (-1);
-    juce::Timer::callAfterDelay (60, [this, weak = std::weak_ptr<int> (alive)] { if (! weak.expired()) nextAll(); });
+    nextAll();
 }
 
 void SpanProcessor::newSounds()
@@ -555,7 +565,8 @@ void SpanProcessor::getStateInformation (juce::MemoryBlock& dest)
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
-void SpanProcessor::setStateInformation (const void* data, int size)
+void SpanProcessor::setStateInformation (const void* data,int size){restoreState(data,size,true);}
+void SpanProcessor::restoreState(const void* data,int size,bool restoreLibrary)
 {
     if (isDemo) return; // demon sparar inget
     auto xml = getXmlFromBinary (data, size);
@@ -574,7 +585,8 @@ void SpanProcessor::setStateInformation (const void* data, int size)
         {
             SavedRoll s;
             std::memcpy (&s, mb.getData(), sizeof (s));
-            engine.setLoadState (s);
+            for(auto& l:s.lane){l.base.len=std::clamp(l.base.len,1,kMaxSteps);l.baseBar=std::max<int64_t>(0,l.baseBar);if(!std::isfinite(l.base.tone))l.base.tone=0;}
+            engine.setLoadState(s);
         }
     }
     if (egen.isNotEmpty())
@@ -587,13 +599,13 @@ void SpanProcessor::setStateInformation (const void* data, int size)
             engine.setCustomDna (customDna);
         }
     }
-    if (lib.isNotEmpty())
+    if (restoreLibrary && lib.isNotEmpty())
     {
         juce::StringArray paths; paths.addLines (lib);
         paths.removeEmptyStrings();
         juce::StringArray exist;
         for (auto& p : paths) if (juce::File (p).existsAsFile()) exist.add (p);
-        { const juce::ScopedLock sl (libLock); library = exist; }
+        { const juce::ScopedLock sl (libLock); library = paths; }
         // samma filer i samma ordning varje gång -> samma spån
         std::weak_ptr<int> weak = alive;
         for (int i = 0; i < std::min (12, exist.size()); ++i)
