@@ -1,0 +1,56 @@
+name: SPAN guarded redundant failed Actions cleanup
+on:
+  push:
+    branches: [dot/span-2.1-security]
+    paths: ['.github/workflows/span-actions-cleanup.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify protected shipping and reserve evidence, preflight exact allowlist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$repo" = phunkshunz/Span-VSTi
+          gh api "repos/$repo/actions/runs/51141180203" | jq -e '.id==51141180203 and .status=="completed" and .conclusion=="success" and .head_sha=="a7b9753a79a8adf89817d41668cc1f5ef1603e66"'
+          gh api "repos/$repo/actions/artifacts/17584511327" | jq -e '.id==17584511327 and .expired==false and .digest=="sha256:6b4fbbe346508a7a36a33f0be0f487e4dc1adfe0b3d91720ecf3e36d192b3147" and .workflow_run.id==51141180203'
+          for protected in 17582825489 17583705647 17584034670; do
+            gh api "repos/$repo/actions/artifacts/$protected" | jq -e --argjson id "$protected" '.id==$id and .expired==false'
+          done
+          # Each allowed record was independently inventoried as old, failed and artifact-free.
+          cat > /tmp/allowlist <<'EOF'
+          43527628726 c5d2013404d8d9eeb9dc8c531af324a21b64afb9
+          43524877212 74bbabc5ec71e4739e5b0039f143c6b8dffef1cd
+          42242522757 0f09950cacb2e2d259d43c9e6619f6e9af6db06c
+          41212375132 be7f767a8b63f4f96d6e58413a09de79eb33a48a
+          41128857394 c401a0befbc01fe27c4f6409a8af30b22885273f
+          EOF
+          while read -r id sha; do
+            gh api "repos/$repo/actions/runs/$id" | jq -e --argjson id "$id" --arg sha "$sha" '.id==$id and .head_sha==$sha and .status=="completed" and .conclusion=="failure" and .head_branch=="main"'
+            test "$(gh api "repos/$repo/actions/runs/$id/artifacts" --jq '.total_count')" = 0
+            echo "PRECHECK $id $sha failed and zero artifacts"
+          done < /tmp/allowlist
+      - name: Delete only five authorized redundant failed runs; stop on first rejection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          count=0
+          while read -r id sha; do
+            gh api "repos/$repo/actions/runs/$id" | jq -e --argjson id "$id" --arg sha "$sha" '.id==$id and .head_sha==$sha and .status=="completed" and .conclusion=="failure"'
+            test "$(gh api "repos/$repo/actions/runs/$id/artifacts" --jq '.total_count')" = 0
+            gh api --method DELETE "repos/$repo/actions/runs/$id"
+            count=$((count+1))
+            echo "DELETED $id"
+          done < /tmp/allowlist
+          test "$count" = 5
+          gh api "repos/$repo/actions/artifacts/17584511327" | jq -e '.id==17584511327 and .expired==false'
+          gh api "repos/$repo/actions/artifacts/17584034670" | jq -e '.id==17584034670 and .expired==false'
+          echo "CLEANUP COMPLETE: $count old failed runs deleted. Final, reserve, source, tags, published releases and scan retained."
