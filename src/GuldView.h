@@ -178,7 +178,7 @@ public:
         const auto cap=std::min(capacity,rec.totalWritten());
         const double sr = rec.sampleRate();
         const juce::String info = juce::Time::getMillisecondCounter() - statusTime < 4000 && status.isNotEmpty() ? status
-            : juce::String(sprak::engelska()?"always on · last ":"alltid på · senaste ")+juce::String((int)std::round(capacity/sr/60.0))+(sprak::engelska()?" min · select and drag out":" min · markera och dra ut");
+            : juce::String(sprak::engelska()?juce::String("always on / last "):juce::String::fromUTF8("alltid på / senaste "))+juce::String((int)std::round(capacity/sr/60.0))+(sprak::engelska()?" min / select and drag out":" min / markera och dra ut");
         g.drawText (sprak::tr (info), title, juce::Justification::centredLeft);
 
         g.setColour(juce::Colour(0xff26282a));
@@ -222,7 +222,7 @@ public:
         {
             const double secs = (double) (selTo - selFrom) / sr;
             const double bars = secs * rec.bpm.load() / 240.0;
-            g.drawText (juce::String (secs, 1) + " s  ·  " + juce::String (bars, 1) +(sprak::engelska()?" bars":" takter"), waveArea.reduced (6, 3), juce::Justification::topLeft);
+            g.drawText (juce::String(secs,1)+" s / " + juce::String (bars, 1) +(sprak::engelska()?" bars":" takter"), waveArea.reduced (6, 3), juce::Justification::topLeft);
         }
     }
 

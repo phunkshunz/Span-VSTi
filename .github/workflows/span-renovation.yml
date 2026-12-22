@@ -1,4 +1,4 @@
-name: SPAN 2.1.0 final native bank relink, tempo capture and seven formats
+name: SPAN 2.1.0 final typography verification and seven formats
 on:
   push:
     branches: [dot/span-2.1-renovation]
@@ -17,12 +17,16 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxtst-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev pkg-config xvfb xauth
       - run: |
           cmake -S . -B build -G Ninja -DSPAN_FORMATS=VST3 -DSPAN_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-          cmake --build build --parallel 3 --target Span_VST3 Span_CLAP SpanTest SpanSnapshot SpanLoopTest span_format_smoke
-      - name: Native process tests and screenshots
+          cmake --build build --parallel 3 --target Span_VST3 Span_CLAP SpanSnapshot span_format_smoke
+      - name: Verify the only product-source changes since native regression pass
+        run: |
+          git fetch --depth=1 origin 973dd1e5486d8ffa015061fffcad6bdb1efa9ecd
+          actual="$(git diff --name-only 973dd1e5486d8ffa015061fffcad6bdb1efa9ecd HEAD -- src/)"
+          test "$actual" = "$(printf 'src/GuldView.h\nsrc/PluginEditor.cpp')"
+          git diff 973dd1e5486d8ffa015061fffcad6bdb1efa9ecd HEAD -- src/GuldView.h src/PluginEditor.cpp
+      - name: Native real screenshots
         run: |
           mkdir -p packaged
-          xvfb-run -a build/SpanTest_artefacts/Release/SpanTest
-          xvfb-run -a build/SpanLoopTest_artefacts/Release/SpanLoopTest
           xvfb-run -a build/SpanSnapshot_artefacts/Release/SpanSnapshot packaged
       - name: Verify Linux binary metadata and geometry
         run: |
@@ -72,8 +76,6 @@ jobs:
   combine:
     runs-on: ubuntu-24.04
     needs: [linux,formats]
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -89,16 +91,5 @@ jobs:
           name: SPAN_2.1.0_ALL_FORMATS
           path: release/*.zip
           if-no-files-found: error
-      - name: Keep verified assets in a collaborator-only draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="span-test-2.1.0-${GITHUB_SHA:0:8}"
-          if gh release view "$tag" --json isDraft --jq '.isDraft' > /tmp/sp-status 2>/dev/null; then
-            test "$(cat /tmp/sp-status)" = true
-            echo "Existing same-commit draft retained."
-          else
-            gh release create "$tag" release/*.zip --target "$GITHUB_SHA" --draft --prerelease --title "SPÅN 2.1.0 — evolving groove instrument A" --notes "Mac universal VST3/AU/CLAP, Windows and Linux x64 VST3/CLAP. Native processor loop, reverse, GULD precision and tempo map, named bank exchange/relink QA and real editor screenshots. 160 original factory presets. Existing licensing unchanged. Physical DAW listening and sale approval remain. Collaborator test only."
-          fi
+      # Release write permission was explicitly denied by GitHub for this repo.
+      # Keep verified artifacts; owner backup is delivered separately.

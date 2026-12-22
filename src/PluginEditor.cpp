@@ -35,7 +35,7 @@ public:
         g.drawText (SpanProcessor::isDemo ? sprak::tr ("DEMO · MASKINHALLEN") : sprak::tr ("MASKINHALLEN"), r.removeFromTop (12), juce::Justification::centredLeft);
         g.setColour(tema::ink);
         g.setFont(juce::FontOptions(11.0f,juce::Font::bold));
-        g.drawFittedText("Phunkshunz Audio · v2.1.0",r.removeFromTop(15),juce::Justification::centredLeft,1);
+        g.drawFittedText("Phunkshunz Audio / v2.1.0",r.removeFromTop(15),juce::Justification::centredLeft,1);
         // spånstrimlor
         for (int i = 0; i < 9; ++i)
         {
