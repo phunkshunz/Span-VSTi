@@ -1,0 +1,127 @@
+name: SPAN exact shipping archive security scan and read-only inventory
+on:
+  push:
+    branches: [dot/span-2.1-security]
+    paths: ['.github/workflows/span-security.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact final artifact identity and owner-byte digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p scan evidence
+          gh api repos/${GITHUB_REPOSITORY}/actions/artifacts/17584511327 > evidence/artifact.json
+          jq -e '.id==17584511327 and .name=="SPAN_2.1.0_ALL_FORMATS" and .expired==false and .workflow_run.id==51141180203 and .workflow_run.head_sha=="a7b9753a79a8adf89817d41668cc1f5ef1603e66"' evidence/artifact.json
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51141180203
+          name: SPAN_2.1.0_ALL_FORMATS
+          path: scan/delivery
+      - name: Validate exact owner master and safely expand every customer ZIP
+        run: |
+          set -euo pipefail
+          cp scan/delivery/SPAN_2.1.0_ALL_FORMATS.zip scan/wrapper.zip
+          echo "18ff2963409a5562feba631ff0c2675451f80df8ca9158e6c5c8c24a012aa18c  scan/wrapper.zip" | sha256sum -c | tee evidence/master-sha256.txt
+          python3 - <<'PY' | tee evidence/expanded-manifest.txt
+          import zipfile, pathlib, hashlib, stat
+          actual=pathlib.Path('scan/wrapper.zip')
+          assert actual.stat().st_size==39321417
+          files=pathlib.Path('scan/delivery')
+          formats={'OSX':('AU','VST3','CLAP'),'WIN':('VST3','CLAP'),'LINUX':('VST3','CLAP')}
+          expected={f'SPAN_{osn}_{fmt}_2.1.0.zip' for osn,fmts in formats.items() for fmt in fmts}
+          with zipfile.ZipFile(actual) as z:
+              assert z.testzip() is None
+              assert {x for x in z.namelist() if x.endswith('.zip')}==expected
+              assert all('/' not in x or x.startswith(('PAYHIP/','WEBB/')) for x in z.namelist())
+              for n in expected: assert z.read(n)==(files/n).read_bytes(),n
+          count=size=archives=0
+          def expand(path,dest,depth=0):
+              global count,size,archives
+              assert depth<=3
+              archives+=1
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  names=set()
+                  for entry in z.infolist():
+                      n=entry.filename; rel=pathlib.PurePosixPath(n)
+                      assert n and not rel.is_absolute() and '..' not in rel.parts and '\\' not in n and n not in names,n
+                      names.add(n); assert not entry.flag_bits & 1; assert not stat.S_ISLNK(entry.external_attr>>16),n
+                      target=dest.joinpath(*rel.parts)
+                      if entry.is_dir(): target.mkdir(parents=True,exist_ok=True);continue
+                      assert entry.file_size<=512*1024*1024,n
+                      count+=1;size+=entry.file_size;assert count<=10000 and size<=2*1024*1024*1024
+                      target.parent.mkdir(parents=True,exist_ok=True);data=z.read(entry);target.write_bytes(data);target.chmod(0o600)
+                      print(hashlib.sha256(data).hexdigest(),len(data),target)
+                      if n.endswith('.zip'): expand(target,target.with_name(target.name+'.contents'),depth+1)
+          expand(actual,pathlib.Path('scan/extracted'))
+          assert archives==8
+          print(f'Validated {archives} archives, extracted {count} regular files and {size} bytes. CRC and layout verified.')
+          pathlib.Path('evidence/expected-files.txt').write_text(str(count)+'\n')
+          PY
+      - name: Install official ClamAV and refresh official signatures
+        run: |
+          set -euo pipefail
+          sudo apt-get update 2>&1 | tee evidence/apt-update.log
+          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam 2>&1 | tee evidence/apt-install.log
+          sudo systemctl stop clamav-freshclam || true
+          grep -Eq '^DatabaseMirror[[:space:]]+database\.clamav\.net[[:space:]]*$' /etc/clamav/freshclam.conf
+          sudo freshclam --config-file=/etc/clamav/freshclam.conf --stdout --verbose 2>&1 | tee evidence/freshclam.log
+          clamscan --version --database=/var/lib/clamav | tee evidence/engine-version.log
+          for db in daily main bytecode; do f=$(find /var/lib/clamav -maxdepth 1 -name "$db.cv?" -o -name "$db.cld" | head -1);test -n "$f" && test -s "$f";sigtool --info "$f" | tee -a evidence/db-metadata.log;done
+          python3 - <<'PY' | tee evidence/freshness.log
+          import pathlib,email.utils,datetime,re
+          daily=next(x for x in pathlib.Path('/var/lib/clamav').iterdir() if x.name in ('daily.cvd','daily.cld'))
+          header=daily.open('rb').read(512).decode('ascii',errors='strict').split(':');assert header[0]=='ClamAV-VDB'
+          stamp=header[8].strip() if len(header)>8 else ''
+          if stamp.isdigit():build=datetime.datetime.fromtimestamp(int(stamp),datetime.timezone.utc)
+          else:build=email.utils.parsedate_to_datetime(re.sub(r'(\d{2})-(\d{2})(?=\s+[+-]\d{4})',r'\1:\2',header[1].strip()))
+          if build.tzinfo is None:build=build.replace(tzinfo=datetime.timezone.utc)
+          age=datetime.datetime.now(datetime.timezone.utc)-build;print('Daily signed header build time:',build.isoformat(),'age:',age);assert datetime.timedelta(hours=-1)<=age<=datetime.timedelta(hours=72)
+          PY
+      - name: Scan exact wrapper and every recursively extracted file
+        run: |
+          set -euo pipefail
+          opts=(--database=/var/lib/clamav --recursive=yes --verbose --archive-verbose --scan-archive=yes --scan-pe=yes --scan-elf=yes --alert-exceeds-max=yes --alert-encrypted-archive=yes --max-filesize=512M --max-scansize=2048M --max-recursion=30 --max-files=10000 --max-scantime=300000 --detect-pua=yes)
+          printf 'Scan flags: %s\n' "${opts[*]}" | tee evidence/scan-flags.txt
+          set +e
+          clamscan "${opts[@]}" scan/wrapper.zip 2>&1 | tee evidence/outer-clamscan.log; outer_status=${PIPESTATUS[0]}
+          clamscan "${opts[@]}" scan/extracted 2>&1 | tee evidence/extracted-clamscan.log; expanded_status=${PIPESTATUS[0]}
+          set -e
+          test "$outer_status" = 0 && test "$expanded_status" = 0
+          python3 - <<'PY' | tee evidence/scan-status.txt
+          import pathlib,re
+          expected=int(pathlib.Path('evidence/expected-files.txt').read_text())
+          for name,want in [('outer-clamscan.log',1),('extracted-clamscan.log',expected)]:
+              t=pathlib.Path('evidence',name).read_text();assert 'Infected files: 0' in t
+              m=re.search(r'Scanned files:\s*(\d+)',t);assert m and int(m.group(1))>=want
+              assert not re.search(r'(?:Heuristics\.Limits\.Exceeded|ERROR:|(?:^|\n).*\. ERROR|Skipped|scan size limit|file size limit|scan time limit)',t,re.I)
+          print(f'PASS: exact outer wrapper and at least all {expected} recursively materialized files scanned; zero infected, no skipped/limit/errors. Signature scan, not proof of absolute safety.')
+          PY
+      - name: Read-only Actions inventory, no deletions
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" --jq '.workflow_runs[]|{id,head_sha,head_branch,status,conclusion,created_at,name}' > evidence/actions-inventory.jsonl
+          while read -r id; do
+            n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$id/artifacts" --jq '.total_count')
+            printf '%s %s\n' "$id" "$n"
+          done < <(jq -r '.id' evidence/actions-inventory.jsonl) > evidence/actions-artifact-counts.txt
+          cat evidence/actions-inventory.jsonl evidence/actions-artifact-counts.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SPAN_2.1.0_SECURITY_REVIEW
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn
