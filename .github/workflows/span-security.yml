@@ -100,7 +100,7 @@ jobs:
           import pathlib,re
           expected=int(pathlib.Path('evidence/expected-files.txt').read_text())
           for name,want in [('outer-clamscan.log',1),('extracted-clamscan.log',expected)]:
-              t=pathlib.Path('evidence',name).read_text();assert 'Infected files: 0' in t
+              t=pathlib.Path('evidence',name).read_bytes().decode('utf-8', errors='backslashreplace');assert 'Infected files: 0' in t
               m=re.search(r'Scanned files:\s*(\d+)',t);assert m and int(m.group(1))>=want
               assert not re.search(r'(?:Heuristics\.Limits\.Exceeded|ERROR:|(?:^|\n).*\. ERROR|Skipped|scan size limit|file size limit|scan time limit)',t,re.I)
           print(f'PASS: exact outer wrapper and at least all {expected} recursively materialized files scanned; zero infected, no skipped/limit/errors. Signature scan, not proof of absolute safety.')
