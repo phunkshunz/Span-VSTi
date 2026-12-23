@@ -124,6 +124,30 @@ inline const std::vector<Preset>& presets()
             }
             out.push_back(std::move(p));
         }
+
+        // New floor-oriented bank; append so existing program indexes remain valid.
+        {
+            static const char* names[] = { "Concrete Shuffle", "Salt Circuit", "Dry Basement", "Shifting Dust", "Subway Dub", "Mute Machinery", "Afterdark Fibre", "Low Pressure" };
+            for (int i = 0; i < 8; ++i) for (int f = 0; f < 2; ++f)
+            {
+                Preset p; p.group = "UNDERGROUND"; p.name = juce::String (names[i]) + (f ? " / Reduced" : " / Floor");
+                p.seed = mh::hashMix (0x4c0d, i, f);
+                auto add = [&] (juce::String id, float v) { p.values.emplace_back (id,v); };
+                add("dna", 1 + i % 5); add("svang", 0.52f + 0.045f*i); add("alder", i % 4);
+                add("tonart", (i*5)%12); add("skala", i%3); add("band", 0.25f + 0.035f*i); add("skiva", 0.08f);
+                add("k_ton", 46.f + i%4*2.f); add("k_langd", 0.37f); add("k_klick", 0.22f);
+                const int cycles[] = { 16, 16, 7, 11, 13, 5, 15, 9 };
+                for (int l = 0; l < kLanes; ++l)
+                {
+                    add(lid(l,"niva"), l==0 ? .82f : l==1 ? .63f : (f && (l==LRost || l==LTon)) ? .18f : .36f + .035f*((l+i)%4));
+                    add(lid(l,"steg"), l<2 ? 16.f : (float) cycles[l]);
+                    add(lid(l,"drift"), l<2 ? .12f : .28f+.04f*(i%4));
+                    add(lid(l,"tathet"), l<2 ? .35f : .3f+.08f*((l+i)%4));
+                    add(lid(l,"farg"), l<2 ? 0.f : -.16f-.07f*(i%3));
+                }
+                out.push_back (std::move (p));
+            }
+        }
         return out;
     }();
     return all;

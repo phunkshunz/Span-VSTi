@@ -1,0 +1,82 @@
+name: SPAN 2.2.0 DSP candidate - seven formats
+on:
+  push:
+    branches: [codex/dsp-2.2.0]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: LINUX
+            runner: ubuntu-24.04
+          - platform: OSX
+            runner: macos-15-intel
+          - platform: WIN
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: matrix.platform == 'LINUX'
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxtst-dev libxcomposite-dev libxrender-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev pkg-config zip
+      - name: Configure Linux
+        if: matrix.platform == 'LINUX'
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DSPAN_TESTS=ON -DSPAN_FORMATS=VST3
+      - name: Configure Intel and Apple Silicon
+        if: matrix.platform == 'OSX'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 '-DSPAN_FORMATS=VST3;AU'
+      - name: Configure Windows
+        if: matrix.platform == 'WIN'
+        run: cmake -S . -B build -A x64 -DSPAN_FORMATS=VST3
+      - name: Build VST3 and CLAP
+        run: cmake --build build --config Release --parallel 3 --target Span_VST3 Span_CLAP
+      - name: Build AU
+        if: matrix.platform == 'OSX'
+        run: cmake --build build --config Release --parallel 3 --target Span_AU
+      - name: DSP regression
+        if: matrix.platform == 'LINUX'
+        run: |
+          cmake --build build --parallel 3 --target SpanTest
+          build/SpanTest_artefacts/Release/SpanTest
+      - name: Package native binaries
+        run: python tools/pack-dsp.py SPAN Span 2.2.0 ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPAN-${{ matrix.platform }}-2.2.0
+          path: packaged/*.zip
+          if-no-files-found: error
+          retention-days: 30
+  combine:
+    runs-on: ubuntu-24.04
+    needs: native
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SPAN-*-2.2.0
+          path: downloaded
+          merge-multiple: true
+      - name: Validate three platform files and combine
+        run: |
+          python - <<'PY'
+          import zipfile,pathlib
+          p=pathlib.Path("downloaded")
+          files=[p / f"SPAN_{os}_2.2.0.zip" for os in ["OSX","WIN","LINUX"]]
+          for f in files:
+              assert f.exists(), f
+              with zipfile.ZipFile(f) as z: assert z.testzip() is None
+          with zipfile.ZipFile("SPAN_2.2.0_ALL_FORMATS.zip","w",zipfile.ZIP_STORED) as z:
+              for f in files: z.write(f,f.name)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPAN_2.2.0_ALL_FORMATS
+          path: SPAN_2.2.0_ALL_FORMATS.zip
+          if-no-files-found: error
+          retention-days: 90

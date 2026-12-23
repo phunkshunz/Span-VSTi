@@ -787,6 +787,7 @@ private:
 
         // spårbussar -> summa
         const float gainCoef = 1.0f - std::exp (-1.0f / (float) (samplesPer16 * 8.0));
+        const float muteCoef = 1.0f - std::exp (-1.0f / (0.005f * sr));
         float lvl[kLanes] {};
         for (int lane = 0; lane < kLanes; ++lane)
         {
@@ -829,7 +830,7 @@ private:
                     l = f.hpL.hp (f.lpL.lp (l)); r = f.hpR.hp (f.lpR.lp (r));
                     l = f.ageL.tick (l); r = f.ageR.tick (r);
                 }
-                muteGain[lane] += (1.0f-std::exp(-1.0f/(0.005f*sr)))*((lp.tyst?0.0f:1.0f)-muteGain[lane]);
+                muteGain[lane] += muteCoef*((lp.tyst?0.0f:1.0f)-muteGain[lane]);
                 const float lg = level * laneGain[lane]*muteGain[lane];
                 L[i] = l * lg; R[i] = r * lg;
                 lvl[lane] = std::max (lvl[lane], meter[lane].tick (std::max (std::fabs (L[i]), std::fabs (R[i]))));

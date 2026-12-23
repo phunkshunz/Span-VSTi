@@ -127,7 +127,7 @@ struct Follower
 inline float softClip (float x) { return x / (1.0f + std::fabs (x)); }
 inline float tanhFast (float x)
 {
-    x = clampf (x, -4.5f, 4.5f);
+    x = clampf (x, -3.0f, 3.0f); // rational tanh reaches its monotonic plateau at +/-3
     const float x2 = x * x;
     return x * (27.0f + x2) / (27.0f + 9.0f * x2);
 }
@@ -136,13 +136,19 @@ inline float tanhFast (float x)
 struct Tape
 {
     OnePole pre, de, hf;
-    void prepare (float sr) { pre.setCutoff (3000.0f, sr); de.setCutoff (3000.0f, sr); hf.setCutoff (15000.0f, sr); }
+    float previous = 0.f, previousResidual = 0.f;
+    void prepare (float sr) { pre.setCutoff (3000.0f, sr); de.setCutoff (3000.0f, sr); hf.setCutoff (15000.0f, sr); previous = previousResidual = 0.f; pre.reset(); de.reset(); hf.reset(); }
     float tick (float x, float drive)
     {
-        if (drive <= 0.0001f) return x;
         const float hi = pre.hp (x);
-        float y = x + hi * 0.5f * drive;
-        y = tanhFast (y * (1.0f + 2.5f * drive)) / (1.0f + 1.2f * drive);
+        if (drive <= 0.0001f) { previous = x; previousResidual = 0.f; de.lp (x); hf.lp (x); return x; }
+        const float in = x + hi * 0.5f * drive;
+        const float d = 1.0f + 2.5f * drive, norm = 1.0f / (1.0f + 1.2f * drive);
+        const float mid = 0.5f * (in + previous);
+        const float r = tanhFast (in * d) * norm - in;
+        const float rm = tanhFast (mid * d) * norm - mid;
+        float y = in + (r + 2.f * rm + previousResidual) * 0.25f;
+        previous = in; previousResidual = r;
         const float hi2 = de.hp (y);
         y -= hi2 * 0.33f * drive;
         return lerpf (y, hf.lp (y), 0.5f * drive);
@@ -177,8 +183,10 @@ struct Limiter
         const float ol = dl[(size_t) w], orr = dr[(size_t) w];
         dl[(size_t) w] = l; dr[(size_t) w] = r;
         w = (w + 1) % kLook;
-        l = clampf (ol * gain, -ceiling, ceiling);
-        r = clampf (orr * gain, -ceiling, ceiling);
+        // Stereo-linked final gain cap rather than independently flattening transient peaks.
+        const float delayedPeak = std::max (std::fabs (ol), std::fabs (orr));
+        const float safeGain = delayedPeak * gain > ceiling ? ceiling / delayedPeak : gain;
+        l = ol * safeGain; r = orr * safeGain;
     }
 };
 
@@ -227,10 +235,10 @@ enum class Age { Ny = 0, S950, Sp1200, Mpc60 };
 struct AgeProc
 {
     float hold = 0, phase = 0, srRatio = 1.0f;
-    OnePole post, pre;
+    OnePole post, pre, pre2;
     float sr = 48000.0f;
     int mode = -1;
-    void prepare (float sampleRate) { sr = sampleRate; mode = -1; }
+    void prepare (float sampleRate) { sr = sampleRate; mode = -1; hold = phase = 0.f; pre.reset(); pre2.reset(); post.reset(); }
     void setMode (int m)
     {
         if (m == mode) return;
@@ -241,12 +249,14 @@ struct AgeProc
         else if (m == (int) Age::Mpc60) target = 40000.0f;
         srRatio = std::min (1.0f, target / sr);
         post.setCutoff (m == (int) Age::Mpc60 ? 11000.0f : (m == (int) Age::S950 ? 13000.0f : 20000.0f), sr);
-        pre.setCutoff (m == (int) Age::S950 ? 14000.0f : 20000.0f, sr);
+        // Two gentle prefilters before the virtual converter: less uncontrolled foldback.
+        const float preHz = std::min (target * 0.43f, sr * 0.45f);
+        pre.setCutoff (preHz, sr); pre2.setCutoff (preHz, sr);
     }
     float tick (float x)
     {
         if (mode <= 0) return x;
-        x = pre.lp (x);
+        x = pre2.lp (pre.lp (x));
         phase += srRatio;
         if (phase >= 1.0f) { phase -= 1.0f; hold = x; }
         float y = hold;
