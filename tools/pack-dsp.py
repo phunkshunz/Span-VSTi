@@ -1,4 +1,4 @@
-import os, pathlib, shutil, subprocess, sys, zipfile
+import os, pathlib, shutil, subprocess, sys, zipfile, plistlib, struct
 name, target, version, platform = sys.argv[1:]
 root=pathlib.Path("build") / (target+"_artefacts") / "Release"
 stage=pathlib.Path("packaged") / (name+"-"+platform)
@@ -12,14 +12,31 @@ for folder,ext in formats.items():
     if item.is_dir(): shutil.copytree(item,dest,symlinks=True)
     else: shutil.copy2(item,dest)
     if platform=="OSX":
-        exe=dest/"Contents"/"MacOS"/name
-        if not exe.exists():
-            executables=list((dest/"Contents"/"MacOS").glob("*"))
-            if len(executables)!=1: raise RuntimeError("Cannot identify plugin executable")
-            exe=executables[0]
-        subprocess.run(["lipo","-verify_arch","x86_64","arm64",str(exe)],check=True)
+        info=plistlib.loads((dest/"Contents"/"Info.plist").read_bytes())
+        exe=dest/"Contents"/"MacOS"/info["CFBundleExecutable"]
+        if not exe.is_file(): raise RuntimeError(f"Missing Mac plugin executable: {exe}")
+        subprocess.run(["lipo",str(exe),"-verify_arch","x86_64","arm64"],check=True)
         subprocess.run(["codesign","--force","--deep","-s","-",str(dest)],check=True)
         subprocess.run(["codesign","--verify","--deep","--strict",str(dest)],check=True)
+    elif platform=="LINUX":
+        exe=next(dest.rglob("*.so")) if dest.is_dir() else dest
+        with exe.open("rb") as f: header=f.read(20)
+        if header[:5]!=b"\x7fELF\x02" or header[18:20]!=b"\x3e\x00":
+            raise RuntimeError(f"Expected x86-64 ELF: {exe}")
+        report=subprocess.run(["ldd","-r",str(exe.resolve())],capture_output=True,text=True)
+        print(report.stdout, report.stderr)
+        if report.returncode or "undefined symbol:" in report.stdout+report.stderr or "not found" in report.stdout+report.stderr:
+            raise RuntimeError(f"Plugin has unresolved shared-library symbols: {exe}")
+        exports=subprocess.check_output(["nm","-D","--defined-only",str(exe)],text=True)
+        symbol="clap_entry" if folder=="CLAP" else "GetPluginFactory"
+        if not any(x.split() and x.split()[-1]==symbol for x in exports.splitlines()):
+            raise RuntimeError(f"Expected plugin API export {symbol}: {exe}")
+    elif platform=="WIN":
+        exe=next(dest.rglob("*.vst3")) if dest.is_dir() else dest
+        with exe.open("rb") as f:
+            if f.read(2)!=b"MZ": raise RuntimeError(f"Expected PE file: {exe}")
+            f.seek(0x3c); pe=struct.unpack("<I",f.read(4))[0]; f.seek(pe)
+            if f.read(4)!=b"PE\x00\x00" or f.read(2)!=b"\x64\x86": raise RuntimeError(f"Expected x86-64 PE: {exe}")
 readme="""SV: Stäng din DAW före installation. Kopiera VST3/CLAP/AU till rätt plugin-mapp.
 EN: Close your DAW before installing. Copy the plugin to the matching folder.
 macOS: ~/Library/Audio/Plug-Ins/VST3, CLAP, Components

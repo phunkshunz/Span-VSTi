@@ -5,18 +5,42 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          reuse=true
+          baseline=d2752f1555bcfe6ad9ffb8b09dac21029c8a54e0
+          if ! git cat-file -e "$baseline^{commit}"; then
+            reuse=false
+          elif [ -n "$(git diff --name-only "$baseline" HEAD -- . ':(exclude)tools/pack-dsp.py' ':(exclude).github/workflows/codex-dsp.yml')" ]; then
+            reuse=false
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17611007141" --jq '.expired == false and .name == "SPAN-LINUX-2.2.0" and .workflow_run.id == 51207517917 and .workflow_run.head_sha == "d2752f1555bcfe6ad9ffb8b09dac21029c8a54e0"' | grep -qx true; then reuse=false; fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17610157074" --jq '.expired == false and .name == "SPAN-WIN-2.2.0" and .workflow_run.id == 51207517917 and .workflow_run.head_sha == "d2752f1555bcfe6ad9ffb8b09dac21029c8a54e0"' | grep -qx true; then reuse=false; fi
+          if [ "$reuse" = true ]; then
+            echo 'matrix={"include":[{"platform":"OSX","runner":"macos-15-intel"}]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix={"include":[{"platform":"LINUX","runner":"ubuntu-24.04"},{"platform":"OSX","runner":"macos-15-intel"},{"platform":"WIN","runner":"windows-2022"}]}' >> "$GITHUB_OUTPUT"
+          fi
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
   native:
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: LINUX
-            runner: ubuntu-24.04
-          - platform: OSX
-            runner: macos-15-intel
-          - platform: WIN
-            runner: windows-2022
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -55,13 +79,30 @@ jobs:
           retention-days: 30
   combine:
     runs-on: ubuntu-24.04
-    needs: native
+    needs: [plan, native]
+    permissions:
+      actions: read
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: SPAN-*-2.2.0
           path: downloaded
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51207517917
+          name: SPAN-LINUX-2.2.0
+          path: downloaded
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51207517917
+          name: SPAN-WIN-2.2.0
+          path: downloaded
       - name: Validate three platform files and combine
         run: |
           python - <<'PY'
@@ -70,7 +111,11 @@ jobs:
           files=[p / f"SPAN_{os}_2.2.0.zip" for os in ["OSX","WIN","LINUX"]]
           for f in files:
               assert f.exists(), f
-              with zipfile.ZipFile(f) as z: assert z.testzip() is None
+              with zipfile.ZipFile(f) as z:
+                  assert z.testzip() is None
+                  required=[".vst3",".clap"] + ([".component"] if "_OSX_" in f.name else [])
+                  for ext in required:
+                      assert any(ext in p for p in z.namelist()), (f,ext)
           with zipfile.ZipFile("SPAN_2.2.0_ALL_FORMATS.zip","w",zipfile.ZIP_STORED) as z:
               for f in files: z.write(f,f.name)
           PY
@@ -80,3 +125,9 @@ jobs:
           path: SPAN_2.2.0_ALL_FORMATS.zip
           if-no-files-found: error
           retention-days: 90
+      - name: Save verified ALL archive as a draft release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "span-dsp-2.2.0-${GITHUB_RUN_ID}" "SPAN_2.2.0_ALL_FORMATS.zip" --draft --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "SPAN 2.2.0 — all formats" --notes "Native candidate builds. Mac universal ad-hoc signed, Windows x64, Linux x64. DAW listening checks pending. Not notarized."
