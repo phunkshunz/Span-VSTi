@@ -1,4 +1,4 @@
-name: SPAN 2.2.0 DSP candidate - seven formats
+name: SPAN 2.2.1 DSP candidate - seven formats
 on:
   push:
     branches: [codex/dsp-2.2.0]
@@ -21,21 +21,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          reuse=true
-          baseline=d2752f1555bcfe6ad9ffb8b09dac21029c8a54e0
-          if ! git cat-file -e "$baseline^{commit}"; then
-            reuse=false
-          elif [ -n "$(git diff --name-only "$baseline" HEAD -- . ':(exclude)tools/pack-dsp.py' ':(exclude).github/workflows/codex-dsp.yml')" ]; then
-            reuse=false
-          fi
-          if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17611007141" --jq '.expired == false and .name == "SPAN-LINUX-2.2.0" and .workflow_run.id == 51207517917 and .workflow_run.head_sha == "d2752f1555bcfe6ad9ffb8b09dac21029c8a54e0"' | grep -qx true; then reuse=false; fi
-          if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17610157074" --jq '.expired == false and .name == "SPAN-WIN-2.2.0" and .workflow_run.id == 51207517917 and .workflow_run.head_sha == "d2752f1555bcfe6ad9ffb8b09dac21029c8a54e0"' | grep -qx true; then reuse=false; fi
-          if [ "$reuse" = true ]; then
-            echo 'matrix={"include":[{"platform":"OSX","runner":"macos-15-intel"}]}' >> "$GITHUB_OUTPUT"
-          else
-            echo 'matrix={"include":[{"platform":"LINUX","runner":"ubuntu-24.04"},{"platform":"OSX","runner":"macos-15-intel"},{"platform":"WIN","runner":"windows-2022"}]}' >> "$GITHUB_OUTPUT"
-          fi
-          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+          echo 'matrix={"include":[{"platform":"LINUX","runner":"ubuntu-24.04"},{"platform":"OSX","runner":"macos-15-intel"},{"platform":"WIN","runner":"windows-2022"}]}' >> "$GITHUB_OUTPUT"
+          echo "reuse=false" >> "$GITHUB_OUTPUT"
   native:
     needs: plan
     strategy:
@@ -49,31 +36,51 @@ jobs:
         with:
           python-version: '3.12'
       - if: matrix.platform == 'LINUX'
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxtst-dev libxcomposite-dev libxrender-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev pkg-config zip
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxtst-dev libxcomposite-dev libxrender-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev pkg-config zip xvfb xauth
       - name: Configure Linux
         if: matrix.platform == 'LINUX'
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DSPAN_TESTS=ON -DSPAN_FORMATS=VST3
       - name: Configure Intel and Apple Silicon
         if: matrix.platform == 'OSX'
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 '-DSPAN_FORMATS=VST3;AU'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 '-DSPAN_FORMATS=VST3;AU' -DSPAN_TESTS=ON
       - name: Configure Windows
         if: matrix.platform == 'WIN'
-        run: cmake -S . -B build -A x64 -DSPAN_FORMATS=VST3
+        run: cmake -S . -B build -A x64 -DSPAN_FORMATS=VST3 -DSPAN_TESTS=ON
       - name: Build VST3 and CLAP
-        run: cmake --build build --config Release --parallel 3 --target Span_VST3 Span_CLAP
+        run: cmake --build build --config Release --parallel 3 --target Span_VST3 Span_CLAP span_format_smoke
       - name: Build AU
         if: matrix.platform == 'OSX'
         run: cmake --build build --config Release --parallel 3 --target Span_AU
+      - name: Verify native plugin entries and CLAP geometry (Linux)
+        if: matrix.platform == 'LINUX'
+        run: xvfb-run -a python tools/verify-built.py LINUX
+      - name: Verify native plugin entries and CLAP geometry (Mac and Windows)
+        if: matrix.platform != 'LINUX'
+        run: python tools/verify-built.py ${{ matrix.platform }}
       - name: DSP regression
         if: matrix.platform == 'LINUX'
         run: |
-          cmake --build build --parallel 3 --target SpanTest
+          cmake --build build --parallel 3 --target SpanTest SpanLoopTest
           build/SpanTest_artefacts/Release/SpanTest
+          xvfb-run -a build/SpanLoopTest_artefacts/Release/SpanLoopTest
+      - name: Render actual native product panel at all supported sizes
+        if: matrix.platform == 'LINUX'
+        run: |
+          cmake --build build --parallel 3 --target SpanSnapshot
+          mkdir -p panel
+          xvfb-run -a -s "-screen 0 2560x1600x24" build/SpanSnapshot_artefacts/Release/SpanSnapshot panel
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'LINUX'
+        with:
+          name: SPAN-panel-2.2.1
+          path: panel/*.png
+          if-no-files-found: error
+          retention-days: 90
       - name: Package native binaries
-        run: python tools/pack-dsp.py SPAN Span 2.2.0 ${{ matrix.platform }}
+        run: python tools/pack-dsp.py SPAN Span 2.2.1 ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4
         with:
-          name: SPAN-${{ matrix.platform }}-2.2.0
+          name: SPAN-${{ matrix.platform }}-2.2.1
           path: packaged/*.zip
           if-no-files-found: error
           retention-days: 30
@@ -84,50 +91,32 @@ jobs:
       actions: read
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          pattern: SPAN-*-2.2.0
+          pattern: SPAN-[LOW]*-2.2.1
           path: downloaded
           merge-multiple: true
       - uses: actions/download-artifact@v4
-        if: needs.plan.outputs.reuse == 'true'
         with:
-          github-token: ${{ github.token }}
-          run-id: 51207517917
-          name: SPAN-LINUX-2.2.0
-          path: downloaded
-      - uses: actions/download-artifact@v4
-        if: needs.plan.outputs.reuse == 'true'
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51207517917
-          name: SPAN-WIN-2.2.0
-          path: downloaded
-      - name: Validate three platform files and combine
+          name: SPAN-panel-2.2.1
+          path: panel
+      - name: Build and verify 7 customer packages and owner archive
         run: |
-          python - <<'PY'
-          import zipfile,pathlib
-          p=pathlib.Path("downloaded")
-          files=[p / f"SPAN_{os}_2.2.0.zip" for os in ["OSX","WIN","LINUX"]]
-          for f in files:
-              assert f.exists(), f
-              with zipfile.ZipFile(f) as z:
-                  assert z.testzip() is None
-                  required=[".vst3",".clap"] + ([".component"] if "_OSX_" in f.name else [])
-                  for ext in required:
-                      assert any(ext in p for p in z.namelist()), (f,ext)
-          with zipfile.ZipFile("SPAN_2.2.0_ALL_FORMATS.zip","w",zipfile.ZIP_STORED) as z:
-              for f in files: z.write(f,f.name)
-          PY
+          python -m pip install reportlab pillow
+          curl --retry 3 --fail --location --silent --show-error https://raw.githubusercontent.com/phunkshunz/maskinhallen/f52975ca1e0e7fab5ac1f31409af60ae7a8e3180/brand/logo-ordbild.png -o logo.png
+          python tools/pack-final.py
       - uses: actions/upload-artifact@v4
         with:
-          name: SPAN_2.2.0_ALL_FORMATS
-          path: SPAN_2.2.0_ALL_FORMATS.zip
+          name: SPAN_2.2.1_ALL_FORMATS
+          path: final/*
           if-no-files-found: error
           retention-days: 90
-      - name: Save verified ALL archive as a draft release
-        continue-on-error: true
+      - name: Save verified packages as a distinct draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "span-dsp-2.2.0-${GITHUB_RUN_ID}" "SPAN_2.2.0_ALL_FORMATS.zip" --draft --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "SPAN 2.2.0 — all formats" --notes "Native candidate builds. Mac universal ad-hoc signed, Windows x64, Linux x64. DAW listening checks pending. Not notarized."
+          gh release create "span-final-2.2.1-${GITHUB_RUN_ID}" final/*.zip final/*.pdf final/QA_PACKAGE.json --draft --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "SPAN 2.2.1 — Maskinhallen format packages" --notes "Native candidate builds, correct displayed version, exact manufacturer, stable identifiers; 7 distinct customer ZIPs and owner archive. Mac universal ad-hoc signed, Windows x64, Linux x64. DAW listening checks pending. Not notarized."
