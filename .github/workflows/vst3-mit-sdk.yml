@@ -1,0 +1,53 @@
+name: SPAN 2.2.1 MIT VST3 replacement - artifact only
+on:
+  push:
+    branches: [dot/span-vst3-mit-ci]
+permissions:
+  contents: read
+jobs:
+  native:
+    name: ${{ matrix.platform }} VST3 MIT
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: LINUX
+          - os: windows-latest
+            platform: WIN
+          - os: macos-15-intel
+            platform: OSX
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: matrix.platform == 'LINUX'
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxtst-dev libxcomposite-dev libxrender-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev pkg-config zip xvfb xauth
+      - if: matrix.platform == 'LINUX'
+        run: cmake -S . -B build-mit -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DPHZ_MIT_VST3_ONLY=ON -DSPAN_DEMO=OFF -DSPAN_TESTS=ON
+      - if: matrix.platform == 'OSX'
+        run: cmake -S . -B build-mit -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DPHZ_MIT_VST3_ONLY=ON -DSPAN_DEMO=OFF
+      - if: matrix.platform == 'WIN'
+        run: cmake -S . -B build-mit -A x64 -DPHZ_MIT_VST3_ONLY=ON -DSPAN_DEMO=OFF
+      - run: cmake --build build-mit --config Release --parallel 3 --target Span_VST3 PhzVst3SdkSmoke
+      - if: matrix.platform == 'LINUX'
+        shell: bash
+        run: |
+          cmake --build build-mit --parallel 3 --target SpanTest SpanLoopTest
+          build-mit/SpanTest_artefacts/Release/SpanTest
+          xvfb-run -a build-mit/SpanLoopTest_artefacts/Release/SpanLoopTest
+      - if: matrix.platform == 'LINUX'
+        run: xvfb-run -a python tools/package-mit-vst3.py --platform LINUX --name SPAN --version 2.2.1 --word 5370616E --base dd5daca70fb41156b5fe266c916a9629d9482fb4
+      - if: matrix.platform != 'LINUX'
+        run: python tools/package-mit-vst3.py --platform ${{ matrix.platform }} --name SPAN --version 2.2.1 --word 5370616E --base dd5daca70fb41156b5fe266c916a9629d9482fb4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPAN-2.2.1-VST3-MIT-${{ matrix.platform }}
+          path: dist-mit/*.zip
+          if-no-files-found: error
+          retention-days: 7
